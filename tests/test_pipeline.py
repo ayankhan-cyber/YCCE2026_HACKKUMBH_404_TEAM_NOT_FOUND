@@ -5,7 +5,7 @@ import pytest
 from src import dataset as D
 from src.utils import ROOT
 
-pytestmark = pytest.mark.skipif(not (ROOT / "checkpoints/main/best.pt").exists() or not D.ANNOT_PATH.exists(),
+pytestmark = pytest.mark.skipif(not (ROOT / "checkpoints/FINAL").exists() or not D.ANNOT_PATH.exists(),
                                 reason="needs trained checkpoint + audited data")
 
 

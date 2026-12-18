@@ -41,13 +41,21 @@ class Detections:
     relief: np.ndarray         # (h,w) relief channel (+ = raised)
     feats_vis: np.ndarray      # uint8 micro-shadow visualisation
     theta: float
+    sign_scores: tuple = (0.0, 0.0)
+
+
+def default_checkpoint() -> Path:
+    """Checkpoint selected on the DEV split (name stored in checkpoints/FINAL; falls back to ``main``)."""
+    f = ROOT / "checkpoints" / "FINAL"
+    run = f.read_text().strip() if f.exists() else "main"
+    return ROOT / "checkpoints" / run / "best.pt"
 
 
 class Detector:
     """Wraps a trained DotNet checkpoint; tiled full-page inference."""
 
     def __init__(self, ckpt: str | Path | None = None, device: str | None = None, thr: float | None = None):
-        ckpt = Path(ckpt) if ckpt else ROOT / "checkpoints" / "main" / "best.pt"
+        ckpt = Path(ckpt).resolve() if ckpt else default_checkpoint()
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         d = torch.load(ckpt, map_location=self.device, weights_only=False)
         self.cfg = FeatureConfig(**d["cfg"])
@@ -59,13 +67,27 @@ class Detector:
         self.ckpt = ckpt
 
     @torch.no_grad()
-    def __call__(self, flat: np.ndarray, thr: float | None = None, theta: float | None = None) -> Detections:
-        """Detect on a flattened page. The page is first rotated into the *light frame* (light axis -> +x) so the
-        CNN always sees the same dot appearance; results are mapped back to the input frame."""
-        h, w = flat.shape
+    def __call__(self, flat: np.ndarray, thr: float | None = None, theta: float | None = None,
+                 sign_search: bool = True) -> Detections:
+        """Detect on a flattened page in the light frame. The light *axis* is estimated reliably but its *sign*
+        (which side the flashlight is on) is not, so both signs are tried and the hypothesis whose detections
+        are more confident (higher mean peak score) wins."""
         if theta is None:
             x0 = torch.from_numpy(flat)[None, None].to(self.device).float() / 127.5 - 1.0
             theta = float(estimate_light(x0, self.cfg)[0][0])
+        a = self._run(flat, theta, thr)
+        if not sign_search:
+            return a
+        b = self._run(flat, theta + np.pi, thr)
+        ms = lambda d: float(d.recto[:, 2].mean()) if len(d.recto) else 0.0
+        win, lose = (b, a) if ms(b) > ms(a) else (a, b)
+        win.sign_scores = (ms(a), ms(b))
+        return win
+
+    @torch.no_grad()
+    def _run(self, flat: np.ndarray, theta: float, thr: float | None) -> Detections:
+        """One detection pass with the page rotated so that light azimuth ``theta`` points along +x."""
+        h, w = flat.shape
         c, s = np.cos(theta), np.sin(theta)
         R = np.array([[c, s], [-s, c]])
         Wc, Hc = int(np.ceil(abs(w * c) + abs(h * s))), int(np.ceil(abs(w * s) + abs(h * c)))
@@ -157,7 +179,7 @@ class Pipeline:
         def make(pt):
             c = preprocess(img, pitch=float(pt), use_flatten=use_flatten, use_page_detect=use_page_detect)
             c.flags.update(pitch_estimated=True, pitch_refined=True)
-            return c, self.det(c.flat)
+            return c, self.det(c.flat, sign_search=False)
 
         sc, m = stats(d)
         best = (sc, prep, d, m)
@@ -181,9 +203,10 @@ class Pipeline:
         t0 = time.time()
         prep = preprocess(img, pitch=pitch, use_flatten=use_flatten, use_page_detect=use_page_detect)
         t1 = time.time()
-        d = self.det(prep.flat)
+        d = self.det(prep.flat, sign_search=pitch is not None)
         if pitch is None:     # self-consistency: detected dots must sit one TARGET_PITCH apart; re-scale otherwise
             prep, d = self._refine_scale(img, prep, d, use_flatten, use_page_detect)
+            d = self.det(prep.flat)
         t2 = time.time()
         kept, rej = verso.reject_verso(d.recto, d.heat_v, d.relief, use_head=use_head, use_polarity=use_polarity)
         res = grid.reconstruct(kept, TARGET_PITCH, d.heat_r)

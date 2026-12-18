@@ -101,6 +101,22 @@ def main() -> None:
     if s42 and s7:
         v = [s42["dev_f1"], s7["dev_f1"]]
         w(f"\nSeed variance (crop-level dev F1 at best epoch): seed 42 = {v[0]:.4f}, seed 7 = {v[1]:.4f}, mean {np.mean(v):.4f} Â± {np.std(v):.4f}.")
+    hist = [("v1: upright-biased augmentation (±14°, 20% 90° turns)", "logs/eval/dev_main_v1_limited_rotation.json"),
+            ("v2: 70% arbitrary-rotation augmentation", "logs/eval/dev_main_v2_wide_rotation_aug.json"),
+            ("v3: light-frame rotation, *crop-level* light estimate", "logs/eval/dev_main_v3_crop_theta.json"),
+            ("v4 (final): light-frame rotation, page-level light estimate + sign search", "logs/eval/dev_main.json")]
+    hl = []
+    for n, p in hist:
+        d = J(p)
+        if d and d.get("lighting"):
+            rr = d["lighting"]["real_rotation"]
+            hl.append(f"| {n} | {pct(d['dot_F1'])} | {pct(rr['0'])} / {pct(rr['90'])} / {pct(rr['180'])} / {pct(rr['270'])} | {pct(rr['_max_drop'])} |")
+    if hl:
+        w("\n### Design iterations (dev, honest history)\n\nEach row is a full retrain; numbers were produced by the pipeline version of that time, so "
+          "only the rotation columns are comparable across rows. v1 looked best upright but collapsed when the same photos were rotated "
+          "(i.e. the flashlight came from another side relative to the page) -- the failure that motivated v2-v4.\n\n"
+          "| Detector version | page dot F1 | real photos rotated 0/90/180/270° (dot F1) | max drop |\n|---|---|---|---|")
+        L.extend(hl)
     st = J("logs/stress_dev.json")
     if st:
         w("\n### Stress tests (dev photos perturbed, GT transformed with them; dot F1)\n\n| Perturbation | P | R | F1 |\n|---|---|---|---|")

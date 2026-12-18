@@ -98,8 +98,14 @@ def track_lines(q: np.ndarray, pitch: float, strip: float = 30.0) -> np.ndarray:
             continue
         o = idx[np.argsort(q[idx, 1])]
         ys = q[o, 1]
-        cuts = np.where(np.diff(ys) > 1.5 * pitch)[0]
-        groups = np.split(o, cuts + 1)
+        cuts = np.where(np.diff(ys) > 1.2 * pitch)[0]
+        parts = np.split(o, cuts + 1)
+        groups = [parts[0]]
+        for g_ in parts[1:]:   # a text line spans 3 dot rows (<= ~2 pitches): re-join fragments caused by a sparse middle row,
+            if q[g_[-1], 1] - q[groups[-1][0], 1] <= 2.6 * pitch:   # but never two lines (their union spans >= 4 pitches)
+                groups[-1] = np.concatenate([groups[-1], g_])
+            else:
+                groups.append(g_)
         for g in groups:
             if len(g) < 4:
                 continue
