@@ -43,6 +43,17 @@ def lev(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _wlev(a: list, b: list) -> int:
+    """Word-level Levenshtein distance."""
+    prev = list(range(len(b) + 1))
+    for i, wa in enumerate(a, 1):
+        cur = [i]
+        for j, wb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (wa != wb)))
+        prev = cur
+    return prev[-1]
+
+
 def gt_text(cells: list[D.Cell]) -> str:
     """Reference page text from labelled cells: row clustering, spaces from horizontal gaps, Grade-1 decode."""
     if not cells:
@@ -136,6 +147,9 @@ def eval_page(P: Pipeline, r: D.PageRecord, **kw) -> dict:
         res["cell_exact"] = cell_match(o["cells"], r.cells, True)
         ref, hyp = gt_text(r.cells), o["text"]
         res["cer"] = (lev(hyp, ref), len(ref))
+        rw, hw = ref.split(), hyp.split()
+        res["wer"] = (_wlev(hw, rw), len(rw))
+        res["page_exact"] = (int(hyp.strip() == ref.strip()), 1)
     else:
         res["false_cells"] = len(o["cells"])
     return res
@@ -150,6 +164,9 @@ def aggregate(rows: list[dict]) -> dict:
     out["cell_det_P"], out["cell_det_R"], out["cell_det_F1"] = [round(v, 4) for v in prf(s("cell_det", 0), s("cell_det", 1), s("cell_det", 2))]
     out["cell_exact_P"], out["cell_exact_R"], out["cell_exact_F1"] = [round(v, 4) for v in prf(s("cell_exact", 0), s("cell_exact", 1), s("cell_exact", 2))]
     out["CER"] = round(s("cer", 0) / max(s("cer", 1), 1), 4)
+    out["char_accuracy"] = round(1 - out["CER"], 4)
+    out["WER"] = round(s("wer", 0) / max(s("wer", 1), 1), 4)
+    out["exact_page_accuracy"] = round(s("page_exact", 0) / max(s("page_exact", 1), 1), 4)
     vn = s("verso", 1)
     out["verso_FPR"] = round(s("verso", 0) / vn, 4) if vn else None
     out["verso_dents_scored"] = vn

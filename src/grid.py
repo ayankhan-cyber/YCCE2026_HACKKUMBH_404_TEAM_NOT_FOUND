@@ -156,6 +156,34 @@ def track_lines(q: np.ndarray, pitch: float, strip: float = 30.0) -> np.ndarray:
     return np.array([remap.get(int(l), 0) for l in lid])
 
 
+def _line_purity(q: np.ndarray, lid: np.ndarray, p: float) -> float:
+    """Fraction of dots lying within one line band (|y - smooth fit| <= 1.3 pitch). Merged text lines score low."""
+    ok = 0
+    for l in np.unique(lid):
+        ii = np.where(lid == l)[0]
+        if len(ii) < 6:
+            ok += len(ii)
+            continue
+        x, y = q[ii, 0], q[ii, 1]
+        f = _polyfit_robust(x, y, 2 if len(ii) >= 24 else 1)
+        ok += int((np.abs(y - f(x)) <= 1.3 * p).sum())
+    return ok / max(len(lid), 1)
+
+
+def track_lines_adaptive(q: np.ndarray, p: float) -> np.ndarray:
+    """Line tracking with the widest x-strip whose lines stay clean: on tilted / keystoned pages the line angle varies
+    across the page and a wide strip blends neighbouring lines, so narrower strips are tried."""
+    best_lid, best_s = None, -1.0
+    for strip in (30.0, 20.0, 14.0, 10.0):
+        lid = track_lines(q, p, strip)
+        s = _line_purity(q, lid, p)
+        if best_lid is None or s > best_s + 0.01:
+            best_lid, best_s = lid, s
+        if s >= 0.985:
+            break
+    return best_lid
+
+
 def _polyfit_robust(x: np.ndarray, y: np.ndarray, deg: int, iters: int = 3, k: float = 0.45) -> np.ndarray:
     deg = int(min(deg, max(len(x) // 12, 0)))
     w = np.ones(len(x), bool)
@@ -237,7 +265,7 @@ def reconstruct(pts: np.ndarray, pitch: float = 10.0, heat: np.ndarray | None = 
     c0 = xy.mean(0)
     ang = find_skew(xy, p) if deskew else 0.0
     q = _rot(xy, ang, c0)
-    lid = track_lines(q, p)
+    lid = track_lines_adaptive(q, p)
     nl = int(lid.max()) + 1
     xs_by_line = [q[lid == l, 0] for l in range(nl)]
     c = cell_pitch or _global_cell_pitch([x for x in xs_by_line if len(x) >= 12] or xs_by_line, p)
