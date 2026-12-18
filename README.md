@@ -55,11 +55,14 @@ DSBI is split **by book** (cross-book generalisation, no same-book leakage).
 ## Results at a glance (dev split; details, ablations and the one-shot blind run in [EVAL_REPORT.md](EVAL_REPORT.md))
 | | dot F1 | cell F1 (IoU>=0.5 + exact mask) | CER | recto/verso FPR |
 |---|---|---|---|---|
-| dev (55 pages: 36 Angelina photos + 19 DSBI scans) | 96.9% | 69.2% | 33.0% | 0.26% |
-| dev, DSBI scans only | 97.5% | 88.6% | 11.3% | 0.26% |
-| blind (78 pages) | 64.8% | 60.8% | 51.3% | 5.9% |
+| dev (55 pages: 36 Angelina photos + 19 DSBI scans) | 96.9% | 83.0% | 20.8% | 0.26% |
+| dev, DSBI scans only | 97.5% | 94.0% | 7.6% | 0.26% |
+| dev, Angelina photos only | 96.6% | 76.2% | 29.4% | n/a |
+| blind (78 pages; **frozen first-release pipeline, measured once before the grid updates below**) | 64.8% | 60.8% | 51.3% | 5.9% |
 | blind, DSBI books only | 95.2% | 89.0% | 14.4% | 5.9% |
 | blind, official Angelina test photos only | 39.1% | 33.4% | 69.9% | n/a |
+
+Grid updates since the blind run (window-based row lock, adaptive line tracking) were selected on dev only; see [ACCURACY_UPDATE.md](ACCURACY_UPDATE.md) for before/after on every metric. The blind split was not re-run.
 
 Lighting robustness (dev, real photos rotated 0/90/180/270 deg): dot F1 98.2 / 96.5 / 97.2 / 97.8 %. Baselines on raw gray: adaptive threshold 62.2%, Hough circles 12.8% dot F1.
 **Honest summary**: dot detection is strong and light-direction-robust on dev; text accuracy is limited by grid reconstruction on dense, perspective-distorted pages, and generalisation to the official Angelina test photos is poor (see failure analysis). Train on the team's own phone photos (Phase 9) to close that gap.
@@ -99,7 +102,7 @@ python -m pytest -q tests
 Training logs: `logs/<run>/metrics.csv`, `loss_curve.png`, `train.log`, `config.json`; checkpoints in `checkpoints/<run>/{best,last}.pt`.
 
 ## Known issues
-- On sparse lines (titles, few dots) the top/bottom dot-row ambiguity is resolved from the page-wide line lattice; with <4 lines it falls back to a percentile rule and can shift a line by one row.
+- On sparse lines (titles, few dots) the top/bottom dot-row ambiguity is resolved from the page-wide line lattice (needs >=3 unambiguous lines); otherwise the densest 3-row window is used and a sparse line can shift by one row.
 - Angelina dot-level ground truth is derived from cell boxes (layout fitted on train), so Angelina dot/cell numbers carry label noise; DSBI numbers are exact.
 - Page orientation: `auto_orient` (UI default) tries 0/90/180/270 deg using lattice fit and English letter statistics; it is not used in the benchmark numbers.
 - Grade-2 (contracted) Braille is not decoded unless Liblouis is installed and configured; Grade-1 only is evaluated.
