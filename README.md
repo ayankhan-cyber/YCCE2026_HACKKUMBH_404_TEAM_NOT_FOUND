@@ -52,6 +52,18 @@ One record per page: `cells: [{bbox:[x0,y0,x1,y1] px, mask: 0..63, dots: [[x,y]]
 DSBI is split **by book** (cross-book generalisation, no same-book leakage).
 
 
+## Results at a glance (dev split; details, ablations and the one-shot blind run in [EVAL_REPORT.md](EVAL_REPORT.md))
+| | dot F1 | cell F1 (IoU>=0.5 + exact mask) | CER | recto/verso FPR |
+|---|---|---|---|---|
+| dev (55 pages: 36 Angelina photos + 19 DSBI scans) | 96.9% | 69.2% | 33.0% | 0.26% |
+| dev, DSBI scans only | 97.5% | 88.6% | 11.3% | 0.26% |
+| blind (78 pages) | 64.8% | 60.8% | 51.3% | 5.9% |
+| blind, DSBI books only | 95.2% | 89.0% | 14.4% | 5.9% |
+| blind, official Angelina test photos only | 39.1% | 33.4% | 69.9% | n/a |
+
+Lighting robustness (dev, real photos rotated 0/90/180/270 deg): dot F1 98.2 / 96.5 / 97.2 / 97.8 %. Baselines on raw gray: adaptive threshold 62.2%, Hough circles 12.8% dot F1.
+**Honest summary**: dot detection is strong and light-direction-robust on dev; text accuracy is limited by grid reconstruction on dense, perspective-distorted pages, and generalisation to the official Angelina test photos is poor (see failure analysis). Train on the team's own phone photos (Phase 9) to close that gap.
+
 ## Quick start (offline after the first install)
 ```
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt     # Linux/macOS: .venv/bin/pip
