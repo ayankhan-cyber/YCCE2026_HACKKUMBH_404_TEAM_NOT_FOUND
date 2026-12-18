@@ -145,13 +145,13 @@ class DotCropDataset(Dataset):
 
     def __init__(self, split: str, n: int, seed: int, train: bool, synth_prob: float = 0.35,
                  use_verso: bool = True, neg_prob: float = 0.04, cfg: FeatureConfig = FeatureConfig(),
-                 real_only: bool = False, light_deg: float | None = None):
+                 real_only: bool = False, light_deg: float | None = None, dsbi_weight: float = 0.6):
         self.meta = {k: v for k, v in load_meta().items() if v["split"] == split}
         self.ids = sorted(self.meta)
         self.pos_ids = [i for i in self.ids if self.meta[i]["group"] != "not_braille"]
         self.neg_ids = [i for i in self.ids if self.meta[i]["group"] == "not_braille"]
         # weight sources so DSBI (large, scanner) does not drown the phone photos
-        self.w = np.array([1.0 if self.meta[i]["source"] == "angelina" else 0.6 for i in self.pos_ids])
+        self.w = np.array([1.0 if self.meta[i]["source"] == "angelina" else dsbi_weight for i in self.pos_ids])
         self.w /= self.w.sum()
         self.n, self.seed, self.train = n, seed, train
         self.synth_prob, self.use_verso, self.neg_prob, self.cfg = synth_prob, use_verso, neg_prob, cfg

@@ -242,29 +242,37 @@ def reconstruct(pts: np.ndarray, pitch: float = 10.0, heat: np.ndarray | None = 
     xs_by_line = [q[lid == l, 0] for l in range(nl)]
     c = cell_pitch or _global_cell_pitch([x for x in xs_by_line if len(x) >= 12] or xs_by_line, p)
 
-    # --- stage 1: middle-row baseline per line, with the +-1 row ambiguity resolved page-wide
-    base_fn: dict[int, object] = {}
+    # --- stage 1: middle-row baseline per line. The phase baseline fixes the row lattice only modulo one pitch, so
+    #     the window of 3 consecutive rows holding most dots is taken as rows 0..2; lines where several windows tie
+    #     (sparse lines using only 1-2 rows) are ambiguous and are resolved from the page-wide line lattice.
+    base: dict[int, tuple] = {}
     for l in range(nl):
         ii = np.where(lid == l)[0]
         if len(ii) < 2:
             continue
         x, y = q[ii, 0], q[ii, 1]
         m_fn = _phase_baseline(x, y, p)
-        raw = np.round((y - m_fn(x)) / p)
-        sh = int(np.floor(np.percentile(raw, 3))) + 1
-        base_fn[l] = (lambda xx, _f=m_fn, _s=sh: _f(xx) + _s * p)
-    if len(base_fn) >= 4:   # text lines sit on a regular lattice of pitch L: snap each line to it
-        ls = sorted(base_fn)
-        mm = np.array([float(base_fn[l](np.median(q[lid == l, 0]))) for l in ls])
-        d = np.diff(mm)
-        d = d[d > 2.5 * p]
-        if len(d) >= 3:
+        raw = np.round((y - m_fn(x)) / p).astype(int)
+        lo, hi = raw.min(), raw.max()
+        cnt = np.array([(raw == v).sum() for v in range(lo - 2, hi + 3)])
+        win = np.array([cnt[i:i + 3].sum() for i in range(len(cnt) - 2)])      # window starting at raw row lo-2+i
+        cands = [lo - 2 + i for i in np.where(win >= win.max() - max(1, int(0.02 * len(raw))))[0]]
+        k0 = lo - 2 + int(np.argmax(win))
+        base[l] = (m_fn, k0 + 1, sorted(set((c_ + 1) for c_ in cands)), len(cands) > 1 and win.max() == len(raw) and len(set(cands)) > 1)
+    base_fn: dict[int, object] = {l: (lambda xx, _f=v[0], _s=v[1]: _f(xx) + _s * p) for l, v in base.items()}
+    sure = [l for l, v in base.items() if not v[3]]
+    amb = [l for l, v in base.items() if v[3]]
+    if len(sure) >= 3 and amb:
+        mm_s = np.array([float(base_fn[l](np.median(q[lid == l, 0]))) for l in sure])
+        d = np.diff(np.sort(mm_s)); d = d[d > 2.5 * p]
+        if len(d) >= 2:
             L = float(np.median(d[d <= 1.25 * np.percentile(d, 25)]))
-            T0 = float(np.angle(np.mean(np.exp(2j * np.pi * mm / L))) / (2 * np.pi) * L)
-            for l, m0 in zip(ls, mm):
-                best = min((-1, 0, 1), key=lambda s_: abs(((m0 + s_ * p - T0 + L / 2) % L) - L / 2))
-                if best:
-                    base_fn[l] = (lambda xx, _f=base_fn[l], _s=best: _f(xx) + _s * p)
+            T0 = float(np.angle(np.mean(np.exp(2j * np.pi * mm_s / L))) / (2 * np.pi) * L)
+            for l in amb:
+                m_fn, sh0, cs, _ = base[l]
+                mx = float(m_fn(np.median(q[lid == l, 0])))
+                sh = min(cs, key=lambda s_: abs(((mx + s_ * p - T0 + L / 2) % L) - L / 2))
+                base_fn[l] = (lambda xx, _f=m_fn, _s=sh: _f(xx) + _s * p)
 
     cells: list[Cell] = []
     lines_mask: list[list[int | None]] = []

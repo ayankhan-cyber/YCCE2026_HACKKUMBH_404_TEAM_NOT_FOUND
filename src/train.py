@@ -76,6 +76,7 @@ def main() -> None:
     ap.add_argument("--patience", type=int, default=7)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--synth-prob", type=float, default=0.35)
+    ap.add_argument("--dsbi-weight", type=float, default=0.6, help="sampling weight of DSBI pages relative to Angelina (1.0)")
     ap.add_argument("--no-polarity", action="store_true")
     ap.add_argument("--no-micro-shadow", action="store_true")
     ap.add_argument("--no-verso-head", action="store_true")
@@ -93,7 +94,8 @@ def main() -> None:
     (lg / "config.json").write_text(json.dumps(dict(vars(a), feature_cfg=asdict(cfg), device=dev, tol_px=TOL,
                                                     from_scratch="random init, no pretrained weights"), indent=1))
     g = torch.Generator().manual_seed(a.seed)
-    train_ds = DotCropDataset("train", a.iters * a.bs, a.seed, True, a.synth_prob, use_verso=not a.no_verso_head, cfg=cfg)
+    train_ds = DotCropDataset("train", a.iters * a.bs, a.seed, True, a.synth_prob, use_verso=not a.no_verso_head, cfg=cfg,
+                              dsbi_weight=a.dsbi_weight)
     dev_ds = DotCropDataset("dev", 240, 1234, False, use_verso=True, cfg=cfg)   # dev always scores verso (metric only)
     tl = DataLoader(train_ds, a.bs, shuffle=False, num_workers=a.workers, persistent_workers=a.workers > 0,
                     worker_init_fn=_wif, generator=g, drop_last=True)
