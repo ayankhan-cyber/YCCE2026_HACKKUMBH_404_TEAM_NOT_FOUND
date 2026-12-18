@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/raw/
+outputs/
+*.wav
+# pre-reset experiments from before this project restart (not part of ED-03 proof)
+checkpoints/baseline_cnn/
+checkpoints/exp_step_1_6/
+logs/baseline_cnn/
+logs/exp_step_1_6/
+src/braille_cv/
+src/demo/
+src/dsbi/
+src/experiments/
+src/models/
+src/training/
+data/processed/annotations.json
