@@ -1,0 +1,82 @@
+# Virtual environments
+.venv/
+venv/
+env/
+.env_venv/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Raw & processed datasets & large data files
+data/
+data/raw/
+data/interim/
+data/processed/
+data/external/
+datasets/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+*.h5
+*.hdf5
+*.parquet
+*.npy
+*.npz
+*.tfrecord
+
+# Model checkpoints & weights
+checkpoints/
+weights/
+models/checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.bin
+
+# Training logs & experiment tracking
+logs/
+runs/
+wandb/
+mlruns/
+tb_logs/
+*.log
+events.out.tfevents*
+
+# Temporary outputs & caches
+outputs/
+tmp/
+temp/
+.cache/
+*.tmp
+
+# Local environment secrets (keep templates like .env.example)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.*
+credentials.*
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
