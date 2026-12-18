@@ -1,0 +1,24 @@
+{
+ "seed": 42,
+ "run": "ab_no_verso_head",
+ "epochs": 20,
+ "iters": 150,
+ "bs": 24,
+ "lr": 0.002,
+ "patience": 7,
+ "workers": 3,
+ "synth_prob": 0.35,
+ "no_polarity": false,
+ "no_micro_shadow": false,
+ "no_verso_head": true,
+ "feature_cfg": {
+  "polarity": true,
+  "micro_shadow": true,
+  "dipole_sigma": 1.6,
+  "dipole_dist": 2.6,
+  "relief_tau": 14.0
+ },
+ "device": "cuda",
+ "tol_px": 3.5,
+ "from_scratch": "random init, no pretrained weights"
+}

@@ -1,0 +1,100 @@
+{
+ "split": "dev",
+ "seed": 42,
+ "ckpt": "checkpoints\\main\\best.pt",
+ "thr": 0.4,
+ "flags": {
+  "use_flatten": true,
+  "use_head": true,
+  "use_polarity": true,
+  "keep_debug": false
+ },
+ "pages": 55,
+ "braille_pages": 55,
+ "dot_P": 0.9707,
+ "dot_R": 0.9452,
+ "dot_F1": 0.9578,
+ "cell_det_P": 0.7792,
+ "cell_det_R": 0.6799,
+ "cell_det_F1": 0.7262,
+ "cell_exact_P": 0.6828,
+ "cell_exact_R": 0.5958,
+ "cell_exact_F1": 0.6364,
+ "CER": 0.3847,
+ "verso_FPR": 0.0094,
+ "verso_dents_scored": 18952,
+ "false_cells_per_negative_page": null,
+ "sec_per_page": 2.34,
+ "page_detect_fallback_rate": 0.982,
+ "by_source": {
+  "angelina": {
+   "pages": 36,
+   "braille_pages": 36,
+   "dot_P": 0.9674,
+   "dot_R": 0.9369,
+   "dot_F1": 0.9519,
+   "cell_det_P": 0.6573,
+   "cell_det_R": 0.5324,
+   "cell_det_F1": 0.5883,
+   "cell_exact_P": 0.5378,
+   "cell_exact_R": 0.4356,
+   "cell_exact_F1": 0.4813,
+   "CER": 0.5495,
+   "verso_FPR": null,
+   "verso_dents_scored": 0,
+   "false_cells_per_negative_page": null,
+   "sec_per_page": 2.52,
+   "page_detect_fallback_rate": 0.972
+  },
+  "dsbi": {
+   "pages": 19,
+   "braille_pages": 19,
+   "dot_P": 0.9763,
+   "dot_R": 0.9595,
+   "dot_F1": 0.9678,
+   "cell_det_P": 0.9399,
+   "cell_det_R": 0.9132,
+   "cell_det_F1": 0.9264,
+   "cell_exact_P": 0.8741,
+   "cell_exact_R": 0.8493,
+   "cell_exact_F1": 0.8615,
+   "CER": 0.132,
+   "verso_FPR": 0.0094,
+   "verso_dents_scored": 18952,
+   "false_cells_per_negative_page": null,
+   "sec_per_page": 1.98,
+   "page_detect_fallback_rate": 1.0
+  }
+ },
+ "lighting": {
+  "real_rotation": {
+   "0": 0.9899,
+   "90": 0.667,
+   "180": 0.4192,
+   "270": 0.6711,
+   "_max_drop": 0.5707
+  },
+  "synthetic_relight": {
+   "light_from_top": 0.9958,
+   "light_from_right": 0.9988,
+   "light_from_bottom": 0.9942,
+   "light_from_left": 0.9958,
+   "oblique_30deg": 0.9988,
+   "_max_drop": 0.0046
+  }
+ },
+ "baselines": {
+  "threshold_raw_gray": {
+   "P": 0.5202,
+   "R": 0.7728,
+   "F1": 0.6218,
+   "pages": 25
+  },
+  "hough_circles": {
+   "P": 0.5681,
+   "R": 0.0724,
+   "F1": 0.1284,
+   "pages": 25
+  }
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "best_epoch": 19,
+ "dev_p": 0.8564274498153885,
+ "dev_r": 0.9701456660737464,
+ "dev_f1": 0.909746641420972,
+ "dev_verso_fpr": 0.027610441767068273,
+ "seed": 42,
+ "note": "dot-level, crop-based dev metrics at tol 3.5px; full-page numbers come from evaluate.py"
+}

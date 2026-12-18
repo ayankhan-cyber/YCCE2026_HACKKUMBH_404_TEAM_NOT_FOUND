@@ -65,9 +65,10 @@ Everything (model, datasets, TTS) is local. `checkpoints/main/best.pt` is the co
 | Stage | File | Idea |
 |---|---|---|
 | Preprocess | `src/preprocess.py` | largest-quadrilateral page detection + perspective deskew (graceful full-frame fallback, flagged), dot-pitch estimate by autocorrelation -> fixed scale (10 px pitch), large-kernel background division + CLAHE |
-| Micro-shadow | `src/shadow.py` | light azimuth from doubled-angle gradient statistics (sign from dipole skew); 8 channels in the *light frame*: gray, DoG x2, light-aligned gradients, matched dipole pair, relief map (leaky integral of shading along the light axis; raised = +, dent = -), local-contrast-normalised |
-| Detector | `src/model.py`, `src/train.py` | 1.2 M-param U-Net-lite, **random init**, CenterNet-style stride-2 heat-maps: recto dots, **verso dents as their own class**, sub-pixel offsets; focal loss; heavy augmentation (`src/augment.py`: rotation, perspective, bow, lighting gradients, synthetic relit pages from `src/synth.py` mixed with real photos) |
-| Verso rejection | `src/verso.py` | verso head wins over recto head at a location, or page-relative relief polarity strongly negative -> dot dropped |
+| Micro-shadow | `src/shadow.py` | light azimuth from doubled-angle gradient statistics (axis is reliable, sign from dipole skew is not); 8 channels in the *light frame*: gray, DoG x2, light-aligned gradients, matched dipole pair, relief map (leaky integral of shading along the light axis; raised = +, dent = -), local-contrast-normalised |
+| Light-frame canonicalisation | `src/pipeline.py` (`Detector`), `src/dotdata.py` | the page is **rotated so the light axis points along +x** before the CNN sees it, both in training (page-level light estimate carried through each augmentation) and at inference; both light signs are tried and the more confident hypothesis wins. This is what makes real photos lit from other directions work (see the design-iteration table in EVAL_REPORT: without it, rotated real photos collapse) |
+| Detector | `src/model.py`, `src/train.py` | 1.2 M-param U-Net-lite, **random init**, CenterNet-style stride-2 heat-maps (recto dots, optional explicit verso-dent class, sub-pixel offsets); focal loss; augmentation in `src/augment.py` (rotation, perspective, bow, lighting gradients, synthetic relit pages from `src/synth.py` mixed with real photos). The shipped checkpoint (`checkpoints/FINAL` -> `ab_no_verso_head`) was **selected on dev**: dents are plain negatives (no explicit verso head) -- the explicit-head variant scored lower on dev, see ablations |
+| Verso rejection | `src/verso.py` | cues: (a) detector never fires on dents because they are trained as negatives, (b) optional verso head, (c) page-relative relief polarity. Metric: recto-verso false-positive rate on DSBI dev pages |
 | Grid | `src/grid.py` | skew search, strip-wise line tracking (follows bowed lines), dot-row phase baseline + local running-median refinement, page-wide row-lattice snapping, per-line column lattice with pitch/phase least squares and drift removal -> 2x3 cells, 6-bit masks, confidence = dot scores x absent-slot heat evidence x lattice residual |
 | Decode | `src/decode.py` | mask -> U+2800+mask -> English (Liblouis `en-us-g1.ctb` if importable, else built-in Grade-1 table with capital/number indicators) |
 | Audio | `src/audio.py` | offline pyttsx3 (SAPI5 / espeak), WAV for the web player |
@@ -76,8 +77,9 @@ Everything (model, datasets, TTS) is local. `checkpoints/main/best.pt` is the co
 ## Reproduce training / evaluation
 ```
 python -m src.dataset --audit
-./run_ablations.sh      # main + ablation + 2nd-seed training queue (sequential; ~2 h on one consumer GPU)
-./run_eval.sh           # dev calibration + evaluation of every run + stress tests
+./run_ablations.sh      # main + 3 ablations + 2nd seed (sequential; ~2 h on one consumer GPU)
+./run_extra.sh          # 2nd seed of the dev-selected final model
+./run_eval.sh           # dev calibration + evaluation of every run + stress tests (FORCE=1 to redo)
 python -m src.evaluate --split blind --final --out logs/eval/blind_main.json   # ONCE, at the very end
 python -m src.report --sha <freeze-commit>                                      # -> EVAL_REPORT.md
 python -m pytest -q tests

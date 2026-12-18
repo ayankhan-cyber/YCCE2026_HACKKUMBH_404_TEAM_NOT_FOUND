@@ -116,7 +116,7 @@ strip("idle");
 
 fetch("/metrics").then(r => r.json()).then(m => {
   $("badge").textContent = m.available
-    ? `Dev F1 ${(m.cell_exact_F1 * 100).toFixed(1)}% · dot F1 ${(m.dot_F1 * 100).toFixed(1)}% · CER ${(m.CER * 100).toFixed(1)}%`
+    ? `Dev cell F1 ${(m.cell_exact_F1 * 100).toFixed(1)}% · dot F1 ${(m.dot_F1 * 100).toFixed(1)}% · CER ${(m.CER * 100).toFixed(1)}%`
     : "Dev metrics: not yet computed";
 });
 

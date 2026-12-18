@@ -1,0 +1,59 @@
+{
+ "pages": [
+  "angelina/books/chudo_derevo_redmi/IMG_20190715_112928.labeled",
+  "angelina/books/chudo_derevo_redmi/IMG_20190715_113013.labeled",
+  "angelina/books/chudo_derevo_redmi/IMG_20190715_113023.labeled",
+  "angelina/books/mdd-redmi1/03.labeled",
+  "dsbi/The Second Volume of Ninth Grade Chinese Book 1/SVNGCB1+1",
+  "dsbi/The Second Volume of Ninth Grade Chinese Book 1/SVNGCB1+10",
+  "dsbi/The Second Volume of Ninth Grade Chinese Book 1/SVNGCB1+11",
+  "dsbi/The Second Volume of Ninth Grade Chinese Book 1/SVNGCB1+12"
+ ],
+ "results": {
+  "clean": {
+   "P": 0.9825,
+   "R": 0.9554,
+   "F1": 0.9688
+  },
+  "blur_sigma2": {
+   "P": 0.9706,
+   "R": 0.9739,
+   "F1": 0.9722
+  },
+  "blur_sigma4": {
+   "P": 0.8998,
+   "R": 0.7384,
+   "F1": 0.8111
+  },
+  "dark_x0.25": {
+   "P": 0.9697,
+   "R": 0.9574,
+   "F1": 0.9635
+  },
+  "gradient_light": {
+   "P": 0.9818,
+   "R": 0.9587,
+   "F1": 0.9701
+  },
+  "rotate_12deg": {
+   "P": 0.9886,
+   "R": 0.9411,
+   "F1": 0.9643
+  },
+  "rotate_90deg": {
+   "P": 0.9698,
+   "R": 0.9529,
+   "F1": 0.9613
+  },
+  "curved_page_30px": {
+   "P": 0.9836,
+   "R": 0.958,
+   "F1": 0.9706
+  },
+  "jpeg_q15": {
+   "P": 0.925,
+   "R": 0.9607,
+   "F1": 0.9425
+  }
+ }
+}

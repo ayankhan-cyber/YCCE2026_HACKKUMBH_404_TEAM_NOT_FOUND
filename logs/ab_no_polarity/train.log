@@ -1,0 +1,23 @@
+2026-12-18 23:21:50,083 INFO src.utils: seed set to 42
+2026-12-18 23:21:50,609 INFO train: params: 1184548 | device cuda | cfg FeatureConfig(polarity=False, micro_shadow=True, dipole_sigma=1.6, dipole_dist=2.6, relief_tau=14.0) | verso_head=True
+2026-12-18 23:22:58,536 INFO train: ep 01 train 2.279 | dev loss 1.649 P 0.633 R 0.900 F1 0.743 verso-FPR 0.827 | 67s
+2026-12-18 23:23:59,480 INFO train: ep 02 train 1.982 | dev loss 1.388 P 0.583 R 0.947 F1 0.722 verso-FPR 0.966 | 61s
+2026-12-18 23:25:11,292 INFO train: ep 03 train 1.905 | dev loss 1.707 P 0.580 R 0.924 F1 0.713 verso-FPR 0.946 | 72s
+2026-12-18 23:26:16,534 INFO train: ep 04 train 1.617 | dev loss 1.414 P 0.595 R 0.915 F1 0.721 verso-FPR 0.881 | 65s
+2026-12-18 23:27:17,958 INFO train: ep 05 train 1.461 | dev loss 1.197 P 0.681 R 0.891 F1 0.772 verso-FPR 0.619 | 61s
+2026-12-18 23:28:14,423 INFO train: ep 06 train 1.466 | dev loss 1.432 P 0.667 R 0.908 F1 0.769 verso-FPR 0.592 | 56s
+2026-12-18 23:29:08,373 INFO train: ep 07 train 1.391 | dev loss 1.336 P 0.724 R 0.858 F1 0.785 verso-FPR 0.343 | 54s
+2026-12-18 23:30:09,804 INFO train: ep 08 train 1.169 | dev loss 1.227 P 0.689 R 0.899 F1 0.780 verso-FPR 0.531 | 61s
+2026-12-18 23:31:13,302 INFO train: ep 09 train 1.196 | dev loss 1.135 P 0.625 R 0.923 F1 0.745 verso-FPR 0.672 | 63s
+2026-12-18 23:32:12,063 INFO train: ep 10 train 1.360 | dev loss 1.017 P 0.741 R 0.922 F1 0.822 verso-FPR 0.287 | 59s
+2026-12-18 23:33:10,356 INFO train: ep 11 train 1.072 | dev loss 0.959 P 0.668 R 0.952 F1 0.785 verso-FPR 0.524 | 58s
+2026-12-18 23:34:09,138 INFO train: ep 12 train 1.357 | dev loss 0.919 P 0.745 R 0.947 F1 0.834 verso-FPR 0.285 | 59s
+2026-12-18 23:35:04,933 INFO train: ep 13 train 1.039 | dev loss 0.922 P 0.778 R 0.950 F1 0.856 verso-FPR 0.175 | 56s
+2026-12-18 23:36:04,987 INFO train: ep 14 train 1.104 | dev loss 0.855 P 0.769 R 0.961 F1 0.855 verso-FPR 0.192 | 60s
+2026-12-18 23:37:09,611 INFO train: ep 15 train 0.873 | dev loss 0.745 P 0.812 R 0.969 F1 0.884 verso-FPR 0.069 | 64s
+2026-12-18 23:38:02,007 INFO train: ep 16 train 0.857 | dev loss 0.681 P 0.849 R 0.954 F1 0.899 verso-FPR 0.030 | 52s
+2026-12-18 23:38:52,206 INFO train: ep 17 train 0.888 | dev loss 0.726 P 0.861 R 0.941 F1 0.899 verso-FPR 0.019 | 50s
+2026-12-18 23:39:48,304 INFO train: ep 18 train 0.771 | dev loss 0.627 P 0.862 R 0.967 F1 0.912 verso-FPR 0.014 | 56s
+2026-12-18 23:40:45,078 INFO train: ep 19 train 0.885 | dev loss 0.632 P 0.862 R 0.970 F1 0.913 verso-FPR 0.018 | 57s
+2026-12-18 23:41:40,219 INFO train: ep 20 train 0.769 | dev loss 0.636 P 0.860 R 0.967 F1 0.910 verso-FPR 0.017 | 55s
+2026-12-18 23:41:40,376 INFO train: best dev F1 0.9126 @ epoch 19
