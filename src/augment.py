@@ -29,8 +29,8 @@ def sample_geometry(rng: np.random.RandomState, zoom_range=(0.7, 1.4), rot_deg: 
                     bow: float = 5.0, persp: float = 6e-4) -> dict:
     """Draw warp parameters. ``zoom``>1 enlarges dots (source px -> out px)."""
     ang = rng.uniform(-rot_deg, rot_deg)
-    if rng.rand() < 0.2:                       # any of the 4 page orientations (phone held sideways / upside-down)
-        ang += 90.0 * rng.randint(4)
+    if rng.rand() < 0.7:                       # arbitrary page orientation: real photos share one light direction,
+        ang = rng.uniform(0.0, 360.0)          # so without this the detector overfits to it (v1: F1 29% at 180 deg)
     return dict(zoom=float(np.exp(rng.uniform(np.log(zoom_range[0]), np.log(zoom_range[1])))), ang=float(ang),
                 flip=bool(rng.rand() < 0.5), px=float(rng.uniform(-persp, persp)), py=float(rng.uniform(-persp, persp)),
                 coef=rng.uniform(-bow, bow, 6) * np.array([1, 0.5, 0.5, 0.3, 0.2, 0.3]))

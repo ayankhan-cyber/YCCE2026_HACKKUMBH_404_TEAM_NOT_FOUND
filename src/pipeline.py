@@ -17,6 +17,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
+from scipy.spatial import cKDTree
 
 from . import decode, grid, verso
 from .model import DotNet, extract_dots
@@ -115,6 +116,43 @@ class Pipeline:
         set_seed(seed)
         self.det = Detector(ckpt, device)
 
+    def _refine_scale(self, img, prep, d, use_flatten, use_page_detect):
+        """Pick the scale at which the detector's dots sit one TARGET_PITCH apart.
+
+        Autocorrelation can lock onto the cell pitch (~2.4x) or be ~20% off. Candidates (the estimate and
+        fractions of it) are scored by how many detections have a nearest neighbour at the in-cell pitch;
+        the winner is then fine-corrected by its median nearest-neighbour distance.
+        """
+        T = TARGET_PITCH
+
+        def stats(dd):
+            p = dd.recto
+            if len(p) < 8:
+                return 0.0, None
+            nn = cKDTree(p[:, :2]).query(p[:, :2], k=2)[0][:, 1]
+            return float(((nn > 0.75 * T) & (nn < 1.3 * T)).sum()), float(np.median(nn))
+
+        def make(pt):
+            c = preprocess(img, pitch=float(pt), use_flatten=use_flatten, use_page_detect=use_page_detect)
+            c.flags.update(pitch_estimated=True, pitch_refined=True)
+            return c, self.det(c.flat)
+
+        sc, m = stats(d)
+        best = (sc, prep, d, m)
+        if not (m is not None and sc >= 150 and abs(m - T) < 0.7):
+            for f in (1 / 2.4, 1 / 1.5, 0.8):
+                c, dd = make(prep.pitch * f)
+                s2, m2 = stats(dd)
+                if s2 > best[0]:
+                    best = (s2, c, dd, m2)
+            sc, cur, cd, m = best
+            if m is not None and abs(m - T) >= 0.7:
+                c, dd = make(cur.pitch * m / T)
+                s2, m2 = stats(dd)
+                if s2 >= 0.9 * sc:
+                    best = (s2, c, dd, m2)
+        return best[1], best[2]
+
     def run(self, img: np.ndarray, *, use_flatten: bool = True, use_page_detect: bool = True, pitch: float | None = None,
             use_head: bool = True, use_polarity: bool = True, auto_orient: bool = False, keep_debug: bool = True) -> dict:
         """Run the full chain on a BGR image. ``pitch`` (original-image px) overrides pitch estimation."""
@@ -122,6 +160,8 @@ class Pipeline:
         prep = preprocess(img, pitch=pitch, use_flatten=use_flatten, use_page_detect=use_page_detect)
         t1 = time.time()
         d = self.det(prep.flat)
+        if pitch is None:     # self-consistency: detected dots must sit one TARGET_PITCH apart; re-scale otherwise
+            prep, d = self._refine_scale(img, prep, d, use_flatten, use_page_detect)
         t2 = time.time()
         kept, rej = verso.reject_verso(d.recto, d.heat_v, d.relief, use_head=use_head, use_polarity=use_polarity)
         res = grid.reconstruct(kept, TARGET_PITCH, d.heat_r)

@@ -167,6 +167,12 @@ def preprocess(img: np.ndarray, pitch: float | None = None, use_flatten: bool = 
     """Full Phase-1 chain. ``pitch`` can be supplied (training, from labels) to skip estimation."""
     flags: dict = {}
     quad = detect_page(img) if use_page_detect else None
+    if quad is not None:   # a quad hugging the frame edge means the page is cut off by the frame: cropping would lose dots
+        hh, ww = img.shape[:2]
+        near = ((quad[:, 0] < 0.015 * ww) | (quad[:, 0] > 0.985 * ww) | (quad[:, 1] < 0.015 * hh) | (quad[:, 1] > 0.985 * hh)).sum()
+        if near >= 2:
+            quad = None
+            flags["page_clipped_by_frame"] = True
     flags["page_found"] = quad is not None
     warped = warp_page(img, quad) if quad is not None else img.copy()
     gray0 = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)

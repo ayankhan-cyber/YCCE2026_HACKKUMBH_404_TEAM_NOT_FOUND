@@ -340,9 +340,10 @@ def reconstruct(pts: np.ndarray, pitch: float = 10.0, heat: np.ndarray | None = 
                 else:
                     slot_conf.append(1.0)
             conf = float(min(slot_conf) * (0.5 + 0.5 * np.mean(slot_conf)) / (1.0 + (res / 0.35) ** 2))
-            half = (cl - p) / 2
-            corners = np.array([[xl - half, mm - 1.5 * p], [xl + p + half, mm - 1.5 * p],
-                                [xl + p + half, mm + 1.5 * p], [xl - half, mm + 1.5 * p]])
+            # box convention of the two datasets' labels (2.0 x ~3.0 pitches around the dot block; DSBI centred,
+            # Angelina ~0.15 pitch toward top-left) -- a compromise fixed on the DEV split
+            x0b, x1b, y0b, y1b = xl - 0.55 * p, xl + 1.45 * p, mm - 1.6 * p, mm + 1.4 * p
+            corners = np.array([[x0b, y0b], [x1b, y0b], [x1b, y1b], [x0b, y1b]])
             cc = _unrot(corners, ang, c0)
             bbox = [float(cc[:, 0].min()), float(cc[:, 1].min()), float(cc[:, 0].max()), float(cc[:, 1].max())]
             dots = _unrot(np.stack([x[list(slot_best.values())], y[list(slot_best.values())]], 1), ang, c0).tolist()
