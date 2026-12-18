@@ -7,6 +7,7 @@ Dots are stored in the same rescaled frame.
 from __future__ import annotations
 
 import hashlib
+import json
 import pickle
 from pathlib import Path
 
@@ -18,11 +19,12 @@ from torch.utils.data import Dataset
 from . import augment as A
 from .dataset import load_records, record_dots, record_pitch
 from .preprocess import TARGET_PITCH
-from .shadow import FeatureConfig
+from .shadow import FeatureConfig, estimate_light
 from .utils import PROCESSED
 
 CACHE = PROCESSED / "cache"
 STRIDE = 2
+CANVAS = 368  # source crop size (>= 256*sqrt(2)) so that a rotation into the light frame never leaves the page
 SIGMA_T = 1.3  # target Gaussian sigma in output pixels (= 2.6 input px, ~0.26 pitch)
 
 
@@ -56,9 +58,62 @@ def build_cache(splits=("train", "dev")) -> None:
     (CACHE / "meta.pkl").write_bytes(pickle.dumps(old))
 
 
+def page_thetas() -> dict[str, float]:
+    """Page-level light azimuth (radians, page-cache frame) for every cached page, computed once.
+
+    Inference rotates by the *whole-page* estimate, which is far more stable than a 256 px crop estimate, so
+    training must rotate by the same quantity (carried through each augmentation's geometry).
+    """
+    f = CACHE / "page_theta.json"
+    meta = load_meta()
+    th = json.loads(f.read_text()) if f.exists() else {}
+    todo = [i for i in meta if i not in th and meta[i]["group"] != "not_braille"]
+    if todo:
+        from .preprocess import flatten_illumination
+        for i in todo:
+            g = np.load(CACHE / meta[i]["file"], mmap_mode="r")
+            flat = flatten_illumination(np.asarray(g), 5 * TARGET_PITCH)
+            x = torch.from_numpy(flat)[None, None].float() / 127.5 - 1.0
+            th[i] = float(estimate_light(x)[0][0])
+        f.write_text(json.dumps(th))
+    return th
+
+
 def load_meta() -> dict:
     """Cache index (id -> dict)."""
     return pickle.loads((CACHE / "meta.pkl").read_bytes())
+
+
+SIZE = A.S
+
+
+def canonicalize_sample(smp: dict, rng: np.random.RandomState, train: bool, page_theta: float | None = None) -> dict:
+    """Rotate a CANVAS crop so the estimated light axis points along +x, then centre-crop SIZE x SIZE.
+
+    This is the spatial half of "light-direction invariance": the CNN always sees dots lit from the same side
+    (the channels in ``shadow.py`` are already expressed in the light frame). Training jitters the estimate
+    (+-8 deg) and occasionally flips it by 180 deg so the detector tolerates estimator errors.
+    """
+    img = smp["img"]
+    x = torch.from_numpy(img)[None, None].float() / 127.5 - 1.0
+    if page_theta is not None and not smp["synth"]:
+        # carry the page-level light direction through this sample's geometry (rotation / flip / zoom)
+        d = np.linalg.inv(smp["M"])[:2, :2] @ np.array([np.cos(page_theta), np.sin(page_theta)])
+        th = float(np.arctan2(d[1], d[0]))
+    else:
+        th = float(estimate_light(x)[0][0])      # synthetic crops: clean, high-contrast -> crop estimate is reliable
+    if train:
+        th += float(rng.randn()) * np.deg2rad(4.0)
+        if rng.rand() < 0.05:
+            th += np.pi
+    c, s_ = np.cos(th), np.sin(th)
+    R = np.array([[c, s_], [-s_, c]])
+    M = np.hstack([R, (SIZE / 2 - R @ np.array([CANVAS / 2, CANVAS / 2]))[:, None]])
+    out = cv2.warpAffine(img, M, (SIZE, SIZE), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    tf = lambda p: (p @ R.T + M[:, 2]).astype(np.float32) if len(p) else p.reshape(0, 2)
+    rec, ver = tf(smp["recto"]), tf(smp["verso"])
+    keep = lambda p: p[(p[:, 0] > -3) & (p[:, 0] < SIZE + 3) & (p[:, 1] > -3) & (p[:, 1] < SIZE + 3)] if len(p) else p
+    return dict(smp, img=out, recto=keep(rec), verso=keep(ver), theta_est=th)
 
 
 def make_targets(recto: np.ndarray, verso: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -102,6 +157,7 @@ class DotCropDataset(Dataset):
         self.synth_prob, self.use_verso, self.neg_prob, self.cfg = synth_prob, use_verso, neg_prob, cfg
         self.real_only, self.light_deg = real_only, light_deg
         self._pages: dict[str, np.ndarray] = {}
+        self.theta = page_thetas()
 
     def __len__(self) -> int:
         return self.n
@@ -120,8 +176,13 @@ class DotCropDataset(Dataset):
             i = self.pos_ids[rng.choice(len(self.pos_ids), p=self.w)]
         m = self.meta[i]
         page = np.asarray(self._page(i))
-        smp = A.make_sample(page, m["recto"], m["verso"], rng, synth_prob=0.0 if self.real_only or not self.train else self.synth_prob,
-                            aug=self.train, light_deg=self.light_deg)
+        A.S = CANVAS
+        try:
+            smp = A.make_sample(page, m["recto"], m["verso"], rng, synth_prob=0.0 if self.real_only or not self.train else self.synth_prob,
+                                aug=self.train, light_deg=self.light_deg)
+        finally:
+            A.S = SIZE
+        smp = canonicalize_sample(smp, rng, self.train, self.theta.get(i))
         verso_ok = float(self.use_verso and (m["verso_valid"] or smp["synth"] and m["verso_valid"]))
         heat, off = make_targets(smp["recto"], smp["verso"] if verso_ok else np.zeros((0, 2), np.float32))
         return dict(img=torch.from_numpy(smp["img"])[None], heat=torch.from_numpy(heat), off=torch.from_numpy(off),

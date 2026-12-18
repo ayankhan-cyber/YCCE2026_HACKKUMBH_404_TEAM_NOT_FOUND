@@ -32,6 +32,7 @@ TOL = 3.5  # match tolerance in px at target pitch 10 (0.35 pitch)
 
 
 def _wif(_: int) -> None:
+    torch.set_num_threads(1)
     np.random.seed(torch.initial_seed() % (2 ** 32))
 
 
@@ -43,7 +44,7 @@ def evaluate_dev(model, loader, cfg, dev, verso_weight):
     tp = fp = fn = vfp = vn = 0
     for b in loader:
         img = b["img"].to(dev)
-        x, _ = compute_features(img, None, cfg)
+        x, _ = compute_features(img, torch.zeros(img.shape[0], device=img.device), cfg)
         out = model(x)
         loss, _ = detection_loss(out, b["heat"].to(dev), b["off"].to(dev), b["verso_ok"].to(dev), verso_weight)
         tot += float(loss) * img.shape[0]
@@ -109,7 +110,7 @@ def main() -> None:
         model.train()
         acc = np.zeros(4)
         for it, b in enumerate(tl):
-            x, _ = compute_features(b["img"].to(dev, non_blocking=True), None, cfg)
+            x, _ = compute_features(b["img"].to(dev, non_blocking=True), torch.zeros(b["img"].shape[0], device=dev), cfg)
             out = model(x)
             loss, parts = detection_loss(out, b["heat"].to(dev), b["off"].to(dev), b["verso_ok"].to(dev), vw)
             opt.zero_grad(set_to_none=True)

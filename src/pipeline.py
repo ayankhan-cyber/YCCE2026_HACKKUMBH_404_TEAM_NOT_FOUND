@@ -60,17 +60,25 @@ class Detector:
 
     @torch.no_grad()
     def __call__(self, flat: np.ndarray, thr: float | None = None, theta: float | None = None) -> Detections:
+        """Detect on a flattened page. The page is first rotated into the *light frame* (light axis -> +x) so the
+        CNN always sees the same dot appearance; results are mapped back to the input frame."""
         h, w = flat.shape
-        x = torch.from_numpy(flat)[None, None].to(self.device)
-        th = None if theta is None else torch.tensor([theta], device=self.device, dtype=torch.float32)
-        if th is None:
-            th, _ = estimate_light(x.float() / 127.5 - 1.0, self.cfg)
-        feats, th = compute_features(x, th, self.cfg)
-        out = torch.zeros(1, 4, h // 2, w // 2, device=self.device)
+        if theta is None:
+            x0 = torch.from_numpy(flat)[None, None].to(self.device).float() / 127.5 - 1.0
+            theta = float(estimate_light(x0, self.cfg)[0][0])
+        c, s = np.cos(theta), np.sin(theta)
+        R = np.array([[c, s], [-s, c]])
+        Wc, Hc = int(np.ceil(abs(w * c) + abs(h * s))), int(np.ceil(abs(w * s) + abs(h * c)))
+        Wc, Hc = Wc + Wc % 2, Hc + Hc % 2
+        b = np.array([Wc / 2, Hc / 2]) - R @ np.array([w / 2, h / 2])
+        canon = cv2.warpAffine(flat, np.hstack([R, b[:, None]]), (Wc, Hc), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        x = torch.from_numpy(canon)[None, None].to(self.device)
+        feats, _ = compute_features(x, torch.zeros(1, device=self.device), self.cfg)
+        out = torch.zeros(1, 4, Hc // 2, Wc // 2, device=self.device)
         step = TILE - 2 * OVERLAP
-        for y0 in range(0, max(h - 2 * OVERLAP, 1), step):
-            for x0 in range(0, max(w - 2 * OVERLAP, 1), step):
-                ya, xa = min(y0, max(h - TILE, 0)), min(x0, max(w - TILE, 0))
+        for y0 in range(0, max(Hc - 2 * OVERLAP, 1), step):
+            for x0 in range(0, max(Wc - 2 * OVERLAP, 1), step):
+                ya, xa = min(y0, max(Hc - TILE, 0)), min(x0, max(Wc - TILE, 0))
                 ya, xa = ya - ya % 2, xa - xa % 2
                 tile = feats[:, :, ya:ya + TILE, xa:xa + TILE]
                 th_, tw_ = (tile.shape[2] // 2) * 2, (tile.shape[3] // 2) * 2
@@ -82,8 +90,22 @@ class Detector:
         dets = extract_dots(out, self.thr if thr is None else thr)[0]
         heat = torch.sigmoid(out[0, :2]).cpu().numpy()
         relief = feats[0, verso.RELIEF_CH].cpu().numpy()
-        vis = np.clip(feats[0, verso.RELIEF_CH].cpu().numpy() * 60 + 128, 0, 255).astype(np.uint8)
-        return Detections(dets["recto"], dets["verso"], heat[0], heat[1], relief, vis, float(th[0]))
+        # ---- back to the input frame:  p = R^T (q - b)
+        back = lambda q: (q - b) @ R
+        rec, ver = dets["recto"].copy(), dets["verso"].copy()
+        for d in (rec, ver):
+            if len(d):
+                d[:, :2] = back(d[:, :2])
+        ins = lambda d: d[(d[:, 0] >= 0) & (d[:, 0] < w) & (d[:, 1] >= 0) & (d[:, 1] < h)] if len(d) else d
+        rec, ver = ins(rec), ins(ver)
+        A = R.T
+        Mfull = np.hstack([A, (-A @ b)[:, None]])
+        Mheat = np.hstack([A, (-A @ b / 2)[:, None]])
+        wb = lambda m, M, size: cv2.warpAffine(m.astype(np.float32), M, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        heat_r, heat_v = wb(heat[0], Mheat, (w // 2, h // 2)), wb(heat[1], Mheat, (w // 2, h // 2))
+        relief = wb(relief, Mfull, (w, h))
+        vis = np.clip(relief * 60 + 128, 0, 255).astype(np.uint8)
+        return Detections(rec, ver, heat_r, heat_v, relief, vis, float(theta))
 
 
 def _map_back(pts_flat: np.ndarray, prep: Prep) -> np.ndarray:

@@ -131,4 +131,4 @@ def make_sample(page: np.ndarray | None, recto: np.ndarray, verso: np.ndarray, r
     if flatten:
         img = flatten_illumination(img, sigma=5 * TARGET_PITCH * (1.0))
     m = lambda p: p[(p[:, 0] > -3) & (p[:, 0] < S + 3) & (p[:, 1] > -3) & (p[:, 1] < S + 3)] if len(p) else p
-    return dict(img=img, recto=m(rec_o), verso=m(ver_o), synth=use_synth, zoom=g["zoom"])
+    return dict(img=img, recto=m(rec_o), verso=m(ver_o), synth=use_synth, zoom=g["zoom"], M=M)
