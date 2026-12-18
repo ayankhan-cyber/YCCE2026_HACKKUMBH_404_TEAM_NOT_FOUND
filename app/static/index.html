@@ -108,6 +108,15 @@
     <button id="pick">📷 Upload / Capture Photo</button>
     <button class="alt" id="run" disabled>Read this page</button>
   </div>
+  <div class="row" style="margin-top:10px">
+    <label for="script" style="margin-right:8px">Braille language</label>
+    <select id="script">
+      <option value="english">English (Grade 1)</option>
+      <option value="bharati-roman">Indian languages (Bharati) - romanised</option>
+      <option value="bharati-devanagari">Indian languages (Bharati) - Devanagari</option>
+      <option value="braille">Raw braille cells</option>
+    </select>
+  </div>
   <ul class="tips">
     <li>Keep all page edges in view.</li>
     <li>Tap to focus and wait for the camera to settle before shooting.</li>
@@ -191,11 +200,18 @@ $("file").onchange = e => {
   $("msg").textContent = selFile ? "Selected: " + selFile.name : "";
   if (selFile) $("run").click();
 };
+let lastLines = null;
+$("script").onchange = async () => {
+  if (!lastLines) return;
+  const r = await fetch("/decode", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lines: lastLines, script: $("script").value }) });
+  if (r.ok) $("text").value = (await r.json()).text;
+};
 $("run").onclick = async () => {
   if (!selFile) return;
   $("run").disabled = true; $("msg").className = ""; $("msg").textContent = "Reading page… (all processing is local)";
   strip("run");
-  const fd = new FormData(); fd.append("file", selFile);
+  const fd = new FormData(); fd.append("file", selFile); fd.append("script", $("script").value);
   try {
     const r = await fetch("/predict", { method: "POST", body: fd });
     if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
@@ -211,7 +227,7 @@ function show(d) {
   cells = d.cells; scale = d.scale; thr = d.thresholds;
   $("resultSec").hidden = false;
   const img = $("photo"); img.onload = draw; img.src = d.image;
-  $("text").value = d.text;
+  $("text").value = d.text; lastLines = d.lines;
   $("stats").innerHTML = [["Cells", cells.length], ["Lines", d.n_lines], ["Dots", d.n_dots],
     ["Back-side dents rejected", d.n_verso_rejected], ["Light direction", d.light_dir_deg.toFixed(0) + "°"]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");

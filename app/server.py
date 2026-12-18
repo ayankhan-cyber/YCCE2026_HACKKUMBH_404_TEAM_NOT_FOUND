@@ -11,12 +11,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from src import audio
+from src import audio, decode
 from src.pipeline import CONF_HIGH, CONF_MED, Pipeline, render_overlay
 from src.utils import ROOT
 
@@ -60,14 +60,16 @@ def metrics() -> dict:
 
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...)) -> JSONResponse:
+async def predict(file: UploadFile = File(...), script: str = Form("english")) -> JSONResponse:
+    if script not in decode.SCRIPTS:
+        raise HTTPException(400, "unknown script")
     data = await file.read()
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise HTTPException(400, "not an image")
     if max(img.shape[:2]) > 3200:
         img = _fit(img, 3200)
-    out = pipe().run(img, auto_orient=True)
+    out = pipe().run(img, auto_orient=True, script=script)
     dbg = out.pop("debug")
     prep, det, res = dbg["prep"], dbg["det"], dbg["grid"]
     grid_vis = cv2.cvtColor(prep.flat, cv2.COLOR_GRAY2BGR)
@@ -80,7 +82,7 @@ async def predict(file: UploadFile = File(...)) -> JSONResponse:
              for c in out["cells"]]
     lines_n = out["text"].count("\n") + 1 if out["text"] else 0
     return JSONResponse(dict(
-        text=out["text"], cells=cells, flags=out["flags"], decoder=out["decoder"], timings=out["timings"],
+        text=out["text"], lines=out["lines_masks"], script=script, cells=cells, flags=out["flags"], decoder=out["decoder"], timings=out["timings"],
         light_dir_deg=out["light_dir_deg"], n_dots=out["n_dots"], n_verso_rejected=out["n_verso_rejected"],
         n_lines=lines_n, orientation_deg=out["orientation_deg"], grid_quality=out["grid_quality"],
         size=[img.shape[1], img.shape[0]], thresholds=dict(high=CONF_HIGH, medium=CONF_MED),
@@ -92,6 +94,19 @@ async def predict(file: UploadFile = File(...)) -> JSONResponse:
 
 class Say(BaseModel):
     text: str
+
+
+class Redecode(BaseModel):
+    lines: list[list[int | None]]
+    script: str = "english"
+
+
+@app.post("/decode")
+def redecode(body: Redecode) -> dict:
+    """Re-decode already detected cells in another script (no image processing)."""
+    if body.script not in decode.SCRIPTS:
+        raise HTTPException(400, "unknown script")
+    return {"text": decode.decode_lines(body.lines, body.script)}
 
 
 @app.post("/tts")

@@ -1,5 +1,10 @@
 # Accuracy update (dev split only; blind split untouched)
 
+> **Correction (stricter decoding):** unknown dot patterns used to decode to a shared placeholder, so two *different* wrong
+> cells compared equal. They now decode to their own braille glyph. Re-measured on dev with the same checkpoint:
+> overall CER **21.4%** (was reported 20.8%), WER 31.8%, Angelina CER 30.1%, DSBI CER 8.0%. Tables below that say 20.8% /
+> 29.4% / 7.6% are the pre-correction values; `logs/eval/dev_final_strict_decode.json` is the current measurement.
+
 All numbers: `python -m src.evaluate --split dev` (seed 42, 55 pages = 36 Angelina photos + 19 DSBI scans), JSON in `logs/eval/`.
 Final checkpoint: `checkpoints/FINAL` = `ab_no_verso_head` (selected on dev overall CER).
 

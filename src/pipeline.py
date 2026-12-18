@@ -198,7 +198,8 @@ class Pipeline:
         return best[1], best[2]
 
     def run(self, img: np.ndarray, *, use_flatten: bool = True, use_page_detect: bool = True, pitch: float | None = None,
-            use_head: bool = True, use_polarity: bool = True, auto_orient: bool = False, keep_debug: bool = True) -> dict:
+            use_head: bool = True, use_polarity: bool = True, auto_orient: bool = False, keep_debug: bool = True,
+            script: str = "english") -> dict:
         """Run the full chain on a BGR image. ``pitch`` (original-image px) overrides pitch estimation."""
         t0 = time.time()
         prep = preprocess(img, pitch=pitch, use_flatten=use_flatten, use_page_detect=use_page_detect)
@@ -227,7 +228,7 @@ class Pipeline:
             if flip:
                 log.info("page re-oriented by %d deg", flip)
                 res = best[2]
-        text = decode.decode_lines(res.lines)
+        text = decode.decode_lines(res.lines, script)
         t4 = time.time()
         cells = []
         for c in res.cells:
@@ -237,7 +238,7 @@ class Pipeline:
                               bbox_flat=c.bbox, mask=c.mask, char=decode.char_for(c.mask), unicode=decode.to_unicode(c.mask),
                               confidence=round(c.conf, 4), line=c.line, index=c.k, residual=round(c.resid, 4)))
         out = dict(timings=dict(preprocess=t1 - t0, detect=t2 - t1, grid=t3 - t2, decode=t4 - t3), text=text, cells=cells, flags=prep.flags, orientation_deg=flip, decoder=decode.backend(),
-                   n_dots=int(len(kept)), n_verso_rejected=int(len(rej)),
+                   lines_masks=res.lines, script=script, n_dots=int(len(kept)), n_verso_rejected=int(len(rej)),
                    light_dir_deg=float(np.rad2deg(d.theta)), grid_quality=res.quality,
                    dots_flat=kept.tolist(), dots_orig=_map_back(kept, prep).tolist() if len(kept) else [],
                    grid_debug=dict(angle_deg=res.angle_deg, cell_pitch=res.cell_pitch, pitch=res.pitch,
