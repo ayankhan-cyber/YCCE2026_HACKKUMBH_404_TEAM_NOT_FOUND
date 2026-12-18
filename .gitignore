@@ -17,3 +17,9 @@ src/experiments/
 src/models/
 src/training/
 data/processed/annotations.json
+data/processed/cache/
+logs/queue.txt
+logs/*_stdout.txt
+logs/smoke/
+checkpoints/smoke/
+outputs/

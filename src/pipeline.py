@@ -1,0 +1,189 @@
+"""Phase 5 -- one call from photo to text, cells, confidences and debug views.
+
+    from src.pipeline import Pipeline
+    out = Pipeline().run(cv2.imread("photo.jpg"))
+    out["text"], out["cells"], out["grid_debug"]
+
+Fully offline; the detector checkpoint (trained from random init by ``src.train``) is loaded from disk.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+from . import decode, grid, verso
+from .model import DotNet, extract_dots
+from .preprocess import TARGET_PITCH, Prep, preprocess
+from .shadow import FeatureConfig, compute_features, estimate_light
+from .utils import ROOT, set_seed
+
+log = logging.getLogger(__name__)
+CONF_HIGH, CONF_MED = 0.70, 0.45   # overlay colour thresholds (green / amber / red)
+TILE, OVERLAP = 768, 48
+
+
+@dataclass
+class Detections:
+    """Raw detector output on one flattened page (flat-frame coordinates)."""
+
+    recto: np.ndarray          # (N,3) x,y,score  (before verso rejection)
+    verso: np.ndarray          # (M,3)
+    heat_r: np.ndarray         # (h/2,w/2) sigmoid
+    heat_v: np.ndarray
+    relief: np.ndarray         # (h,w) relief channel (+ = raised)
+    feats_vis: np.ndarray      # uint8 micro-shadow visualisation
+    theta: float
+
+
+class Detector:
+    """Wraps a trained DotNet checkpoint; tiled full-page inference."""
+
+    def __init__(self, ckpt: str | Path | None = None, device: str | None = None, thr: float | None = None):
+        ckpt = Path(ckpt) if ckpt else ROOT / "checkpoints" / "main" / "best.pt"
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        d = torch.load(ckpt, map_location=self.device, weights_only=False)
+        self.cfg = FeatureConfig(**d["cfg"])
+        self.model = DotNet().to(self.device)
+        self.model.load_state_dict(d["model"])
+        self.model.eval()
+        tj = ckpt.parent / "threshold.json"      # chosen on the dev split only (src.evaluate --calibrate)
+        self.thr = thr if thr is not None else (json.loads(tj.read_text())["thr"] if tj.exists() else 0.3)
+        self.ckpt = ckpt
+
+    @torch.no_grad()
+    def __call__(self, flat: np.ndarray, thr: float | None = None, theta: float | None = None) -> Detections:
+        h, w = flat.shape
+        x = torch.from_numpy(flat)[None, None].to(self.device)
+        th = None if theta is None else torch.tensor([theta], device=self.device, dtype=torch.float32)
+        if th is None:
+            th, _ = estimate_light(x.float() / 127.5 - 1.0, self.cfg)
+        feats, th = compute_features(x, th, self.cfg)
+        out = torch.zeros(1, 4, h // 2, w // 2, device=self.device)
+        step = TILE - 2 * OVERLAP
+        for y0 in range(0, max(h - 2 * OVERLAP, 1), step):
+            for x0 in range(0, max(w - 2 * OVERLAP, 1), step):
+                ya, xa = min(y0, max(h - TILE, 0)), min(x0, max(w - TILE, 0))
+                ya, xa = ya - ya % 2, xa - xa % 2
+                tile = feats[:, :, ya:ya + TILE, xa:xa + TILE]
+                th_, tw_ = (tile.shape[2] // 2) * 2, (tile.shape[3] // 2) * 2
+                o = self.model(tile[:, :, :th_, :tw_])
+                m = OVERLAP // 2
+                oy0, ox0 = ya // 2, xa // 2
+                ys = slice(0 if ya == 0 else m, o.shape[2]); xs = slice(0 if xa == 0 else m, o.shape[3])
+                out[:, :, oy0 + ys.start:oy0 + o.shape[2], ox0 + xs.start:ox0 + o.shape[3]] = o[:, :, ys, xs]
+        dets = extract_dots(out, self.thr if thr is None else thr)[0]
+        heat = torch.sigmoid(out[0, :2]).cpu().numpy()
+        relief = feats[0, verso.RELIEF_CH].cpu().numpy()
+        vis = np.clip(feats[0, verso.RELIEF_CH].cpu().numpy() * 60 + 128, 0, 255).astype(np.uint8)
+        return Detections(dets["recto"], dets["verso"], heat[0], heat[1], relief, vis, float(th[0]))
+
+
+def _map_back(pts_flat: np.ndarray, prep: Prep) -> np.ndarray:
+    """Flat-frame points -> original-image pixel coordinates."""
+    p = pts_flat[:, :2] / prep.scale
+    if prep.H is None:
+        return p
+    inv = np.linalg.inv(prep.H)
+    return cv2.perspectiveTransform(p.reshape(-1, 1, 2).astype(np.float64), inv).reshape(-1, 2)
+
+
+def _orient_score(lines: list[list[int | None]]) -> float:
+    """Log-likelihood of the decoded Grade-1 letters under English letter frequencies (orientation check)."""
+    freq = dict(zip("etaoinshrdlcumwfgypbvkjxqz", [12.7, 9.1, 8.2, 7.5, 7.0, 6.7, 6.3, 6.1, 6.0, 4.3, 4.0, 2.8, 2.8, 2.4, 2.4, 2.2,
+                                                    2.0, 2.0, 1.9, 1.5, 1.0, 0.8, 0.15, 0.15, 0.1, 0.07]))
+    s = n = 0
+    for l in lines:
+        for ch in decode._lookup_decode(l).lower():
+            if ch in freq:
+                s += np.log(freq[ch] / 100); n += 1
+            elif ch not in " .,;:'-!?\"0123456789":
+                s += np.log(1e-4); n += 1
+    return s / max(n, 1)
+
+
+class Pipeline:
+    """image -> {text, cells, grid_debug, ...}."""
+
+    def __init__(self, ckpt: str | Path | None = None, seed: int = 42, device: str | None = None):
+        set_seed(seed)
+        self.det = Detector(ckpt, device)
+
+    def run(self, img: np.ndarray, *, use_flatten: bool = True, use_page_detect: bool = True, pitch: float | None = None,
+            use_head: bool = True, use_polarity: bool = True, auto_orient: bool = False, keep_debug: bool = True) -> dict:
+        """Run the full chain on a BGR image. ``pitch`` (original-image px) overrides pitch estimation."""
+        t0 = time.time()
+        prep = preprocess(img, pitch=pitch, use_flatten=use_flatten, use_page_detect=use_page_detect)
+        t1 = time.time()
+        d = self.det(prep.flat)
+        t2 = time.time()
+        kept, rej = verso.reject_verso(d.recto, d.heat_v, d.relief, use_head=use_head, use_polarity=use_polarity)
+        res = grid.reconstruct(kept, TARGET_PITCH, d.heat_r)
+        t3 = time.time()
+        flip = 0
+        if auto_orient and res.cells:
+            best = (res.quality - 0.02 * _orient_score(res.lines), 0, res)
+            for rot in (90, 180, 270):
+                k = kept.copy()
+                H_, W_ = prep.flat.shape
+                if rot == 90:  k[:, :2] = np.c_[H_ - k[:, 1], k[:, 0]]
+                elif rot == 180: k[:, :2] = np.c_[W_ - k[:, 0], H_ - k[:, 1]]
+                else: k[:, :2] = np.c_[k[:, 1], W_ - k[:, 0]]
+                r2 = grid.reconstruct(k, TARGET_PITCH, None)
+                if r2.cells:
+                    best = min(best, (r2.quality - 0.02 * _orient_score(r2.lines), rot, r2), key=lambda t: t[0])
+            flip = best[1]
+            if flip:
+                log.info("page re-oriented by %d deg", flip)
+                res = best[2]
+        text = decode.decode_lines(res.lines)
+        t4 = time.time()
+        cells = []
+        for c in res.cells:
+            bb = np.array([[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[1]], [c.bbox[2], c.bbox[3]], [c.bbox[0], c.bbox[3]]])
+            o = _map_back(bb, prep) if flip == 0 else bb / prep.scale
+            cells.append(dict(bbox=[float(o[:, 0].min()), float(o[:, 1].min()), float(o[:, 0].max()), float(o[:, 1].max())],
+                              bbox_flat=c.bbox, mask=c.mask, char=decode.char_for(c.mask), unicode=decode.to_unicode(c.mask),
+                              confidence=round(c.conf, 4), line=c.line, index=c.k, residual=round(c.resid, 4)))
+        out = dict(timings=dict(preprocess=t1 - t0, detect=t2 - t1, grid=t3 - t2, decode=t4 - t3), text=text, cells=cells, flags=prep.flags, orientation_deg=flip, decoder=decode.backend(),
+                   n_dots=int(len(kept)), n_verso_rejected=int(len(rej)),
+                   light_dir_deg=float(np.rad2deg(d.theta)), grid_quality=res.quality,
+                   dots_flat=kept.tolist(), dots_orig=_map_back(kept, prep).tolist() if len(kept) else [],
+                   grid_debug=dict(angle_deg=res.angle_deg, cell_pitch=res.cell_pitch, pitch=res.pitch,
+                                   n_lines=len(res.lines), lines=res.debug.get("lines", [])))
+        if keep_debug:
+            out["debug"] = dict(prep=prep, det=d, rejected=rej, grid=res)
+        return out
+
+
+def render_overlay(img: np.ndarray, out: dict, show_chars: bool = True) -> np.ndarray:
+    """Original photo with confidence-coloured cell boxes (green / amber / red)."""
+    vis = img.copy()
+    t = max(1, int(round(vis.shape[1] / 700)))
+    for c in out["cells"]:
+        conf = c["confidence"]
+        col = (60, 170, 40) if conf >= CONF_HIGH else (0, 170, 255) if conf >= CONF_MED else (40, 40, 220)
+        x0, y0, x1, y1 = map(int, c["bbox"])
+        cv2.rectangle(vis, (x0, y0), (x1, y1), col, t)
+        if show_chars and c["char"].strip():
+            cv2.putText(vis, c["char"], (x0, max(y0 - 2, 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.35 * t + 0.2, col, max(1, t - 1), cv2.LINE_AA)
+    return vis
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="photo -> text")
+    ap.add_argument("image"); ap.add_argument("--ckpt"); ap.add_argument("--overlay"); ap.add_argument("--orient", action="store_true")
+    a = ap.parse_args()
+    im = cv2.imread(a.image)
+    o = Pipeline(a.ckpt).run(im, auto_orient=a.orient)
+    print(o["text"])
+    print({k: o[k] for k in ("flags", "n_dots", "n_verso_rejected", "light_dir_deg", "grid_quality", "decoder")})
+    if a.overlay:
+        cv2.imwrite(a.overlay, render_overlay(im, o))

@@ -184,6 +184,51 @@ def read_dsbi_txt(path: Path, mirror_w: int | None = None) -> dict:
     return {"angle": angle, "n_vlines": len(xs), "n_hlines": len(ys), "cells": cells, "empty": False}
 
 
+def register_verso(gray: np.ndarray, verso: dict, verso_angle: float, recto_angle: float
+                   ) -> tuple[list[Cell], dict]:
+    """Map DSBI verso cells into the recto frame.
+
+    Both ``*+recto.jpg`` and ``*+verso.jpg`` are rotations of the same scan, so the verso frame
+    differs from the recto frame by a rotation of ``verso_angle - recto_angle`` degrees about the image
+    centre (found empirically: it maximised dent contrast on every page tested) plus a small
+    residual shift (<~10 px, from rounding in the authors' rotate routine), which is refined here by
+    maximising the mean high-pass magnitude at the mapped dots (GT construction, not model training).
+    """
+    cells = verso["cells"]
+    pts = np.array([d for c in cells for d in (c.dots or [])], np.float64)
+    if len(pts) == 0:
+        return cells, {"verso_shift": [0, 0], "verso_rot_deg": 0.0}
+    h, w = gray.shape
+    g = gray.astype(np.float32)
+    hp = cv2.GaussianBlur(np.abs(g - cv2.GaussianBlur(g, (0, 0), 12)), (0, 0), 1.5)
+    d = np.deg2rad(verso_angle - recto_angle)
+    R = np.array([[np.cos(d), -np.sin(d)], [np.sin(d), np.cos(d)]])
+    ctr = np.array([w / 2, h / 2])
+
+    def score(q: np.ndarray) -> float:
+        q = q.round().astype(int)
+        ok = (q[:, 0] >= 0) & (q[:, 0] < w) & (q[:, 1] >= 0) & (q[:, 1] < h)
+        return float(hp[q[ok, 1], q[ok, 0]].mean()) if ok.any() else -1.0
+
+    base = (pts - ctr) @ R.T + ctr
+    best = max(((score(base + [dx, dy]), dx, dy) for dx in range(-16, 17, 2) for dy in range(-16, 17, 2)))
+    _, bx, by = best
+    best = max(((score(base + [bx + dx, by + dy]), bx + dx, by + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+    shift = np.array([best[1], best[2]], float)
+
+    def tf(p: list[float]) -> list[float]:
+        return (((np.asarray(p) - ctr) @ R.T) + ctr + shift).tolist()
+
+    out = []
+    for c in cells:
+        corners = np.array([tf([c.bbox[0], c.bbox[1]]), tf([c.bbox[2], c.bbox[1]]),
+                            tf([c.bbox[0], c.bbox[3]]), tf([c.bbox[2], c.bbox[3]])])
+        out.append(Cell([*corners.min(0).tolist(), *corners.max(0).tolist()], c.mask,
+                        [tf(p) for p in (c.dots or [])]))
+    return out, {"verso_shift": shift.tolist(), "verso_rot_deg": float(verso_angle - recto_angle),
+                 "verso_contrast": best[0]}
+
+
 def load_dsbi() -> list[PageRecord]:
     """All unique DSBI pages. Image = de-skewed recto scan (annotation frame)."""
     recs: list[PageRecord] = []
@@ -205,6 +250,11 @@ def load_dsbi() -> list[PageRecord]:
                 continue
             verso = read_dsbi_txt(vtxt) if vtxt.exists() else None
             verso_unlabeled = verso is None or verso["empty"]
+            reg: dict = {}
+            if not verso_unlabeled:
+                vcells, reg = register_verso(cv2.imread(str(jpg), cv2.IMREAD_GRAYSCALE), verso,
+                                             verso["angle"], rec["angle"])
+                verso["cells"] = vcells
             vjpg = vtxt.with_suffix(".jpg") if vtxt.exists() else None
             recs.append(PageRecord(
                 id=f"dsbi/{book_dir.name}/{txt.stem.replace('+recto', '')}", source="dsbi",
@@ -212,7 +262,7 @@ def load_dsbi() -> list[PageRecord]:
                 cells=rec["cells"], verso_cells=verso["cells"] if verso else [],
                 verso_image=_rel(vjpg) if vjpg and vjpg.exists() else None,
                 meta={"skew_angle": rec["angle"], "capture": "scanner",
-                      "verso_unlabeled": verso_unlabeled,
+                      "verso_unlabeled": verso_unlabeled, **reg,
                       "book": book_dir.name,
                       "n_verso_dots": sum(bin(c.mask).count("1") for c in verso["cells"]) if verso else 0}))
     return recs
@@ -292,6 +342,40 @@ def assign_splits(recs: list[PageRecord], seed: int = DEFAULT_SEED, dev_frac: fl
             r.split = DSBI_BOOK_SPLIT[r.meta["book"]]
     return {"angelina_dup_clusters": len(by_cluster),
             "angelina_pages_in_multi_clusters": sum(len(m) for m in by_cluster.values() if len(m) > 1)}
+
+
+# ----------------------------------------------------------------------------- dot-level GT
+def record_dots(rec: PageRecord) -> tuple[np.ndarray, np.ndarray]:
+    """Recto and verso dot centres (N,2) in page pixels.
+
+    DSBI: exact labelled centres. Angelina (cell boxes only): centres derived from the box using the
+    layout fitted on train data (``dot_layout.get_layout``); verso dents are unlabeled there.
+    """
+    from .dot_layout import get_layout
+    lay = get_layout()
+    rect: list[list[float]] = []
+    for c in rec.cells:
+        if c.dots is not None:
+            rect += c.dots
+        else:
+            x0, y0, x1, y1 = c.bbox
+            rect += [[x0 + lay[i][0] * (x1 - x0), y0 + lay[i][1] * (y1 - y0)] for i in range(6) if (c.mask >> i) & 1]
+    ver = [d for c in rec.verso_cells for d in (c.dots or [])]
+    return np.array(rect, np.float32).reshape(-1, 2), np.array(ver, np.float32).reshape(-1, 2)
+
+
+def record_pitch(rec: PageRecord) -> float:
+    """Median in-cell dot pitch ``a`` of a page, in pixels (from labels)."""
+    from .dot_layout import get_layout
+    lay = get_layout()
+    if rec.source == "dsbi":
+        from scipy.spatial import cKDTree
+        d = np.array([x for c in rec.cells for x in (c.dots or [])])
+        dist, _ = cKDTree(d).query(d, k=2)
+        return float(np.median(dist[:, 1]))
+    w = np.median([c.bbox[2] - c.bbox[0] for c in rec.cells])
+    h = np.median([c.bbox[3] - c.bbox[1] for c in rec.cells])
+    return float(np.mean([(lay[3][0] - lay[0][0]) * w, (lay[1][1] - lay[0][1]) * h]))
 
 
 def save_annotations(recs: list[PageRecord]) -> None:
@@ -376,7 +460,7 @@ def audit(recs: list[PageRecord], stats: dict) -> None:
         vd = [r.meta["n_verso_dots"] for r in dsbi]
         print(f"DSBI verso: {sum(vd)} verso dots over {len(dsbi)} pages "
               f"(recto dots {sum(_popcount(c.mask) for r in dsbi for c in r.cells)}); "
-              f"verso labels live in their own (mirrored) image frame -> registered in Phase 4.")
+              f"verso cells are registered into the recto frame (rotation + image-refined shift).")
         print(f"DSBI skew angle: {_summ(abs(r.meta['skew_angle']) for r in dsbi)} deg (abs)")
 
     print("\nSPLITS (seed %d)" % DEFAULT_SEED)

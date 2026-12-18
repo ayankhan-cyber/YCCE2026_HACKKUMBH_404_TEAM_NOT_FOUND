@@ -3,7 +3,7 @@
 Reads white-on-white embossed Braille from one smartphone photo of a double-sided page,
 under arbitrary flashlight direction, and outputs English text + audio for teacher verification.
 
-**Status: Phase 0 (setup & data audit) complete.** Later phases are added incrementally.
+**Status: all phases (0-9) implemented.** Numbers live in [EVAL_REPORT.md](EVAL_REPORT.md) (generated from `logs/`).
 
 ## Hard-rule compliance (so far)
 - No pretrained Braille OCR weights / third-party Braille OCR APIs. The detector will be trained **from random init** (Phase 3); scripts, logs, curves and checkpoints are committed.
@@ -50,3 +50,43 @@ One record per page: `cells: [{bbox:[x0,y0,x1,y1] px, mask: 0..63, dots: [[x,y]]
 | blind | 78 | Angelina official `uploaded` test (50) + DSBI "Fundamentals of Massage" (19) + "Ninth Grade Chinese Book 2" (9) |
 
 DSBI is split **by book** (cross-book generalisation, no same-book leakage).
+
+
+## Quick start (offline after the first install)
+```
+python -m venv .venv && .venv\Scripts\pip install -r requirements.txt     # Linux/macOS: .venv/bin/pip
+python run_app.py                                                           # teacher UI -> http://127.0.0.1:8000
+python -m src.pipeline photo.jpg --overlay out.jpg                          # CLI: photo -> text
+python -m src.evaluate --input photo.jpg --seed 42                          # same, via the evaluation entry point
+```
+Everything (model, datasets, TTS) is local. `checkpoints/main/best.pt` is the committed from-scratch detector.
+
+## Method (one paragraph per stage)
+| Stage | File | Idea |
+|---|---|---|
+| Preprocess | `src/preprocess.py` | largest-quadrilateral page detection + perspective deskew (graceful full-frame fallback, flagged), dot-pitch estimate by autocorrelation -> fixed scale (10 px pitch), large-kernel background division + CLAHE |
+| Micro-shadow | `src/shadow.py` | light azimuth from doubled-angle gradient statistics (sign from dipole skew); 8 channels in the *light frame*: gray, DoG x2, light-aligned gradients, matched dipole pair, relief map (leaky integral of shading along the light axis; raised = +, dent = -), local-contrast-normalised |
+| Detector | `src/model.py`, `src/train.py` | 1.2 M-param U-Net-lite, **random init**, CenterNet-style stride-2 heat-maps: recto dots, **verso dents as their own class**, sub-pixel offsets; focal loss; heavy augmentation (`src/augment.py`: rotation, perspective, bow, lighting gradients, synthetic relit pages from `src/synth.py` mixed with real photos) |
+| Verso rejection | `src/verso.py` | verso head wins over recto head at a location, or page-relative relief polarity strongly negative -> dot dropped |
+| Grid | `src/grid.py` | skew search, strip-wise line tracking (follows bowed lines), dot-row phase baseline + local running-median refinement, page-wide row-lattice snapping, per-line column lattice with pitch/phase least squares and drift removal -> 2x3 cells, 6-bit masks, confidence = dot scores x absent-slot heat evidence x lattice residual |
+| Decode | `src/decode.py` | mask -> U+2800+mask -> English (Liblouis `en-us-g1.ctb` if importable, else built-in Grade-1 table with capital/number indicators) |
+| Audio | `src/audio.py` | offline pyttsx3 (SAPI5 / espeak), WAV for the web player |
+| UI | `app/` | FastAPI + plain HTML/JS, large high-contrast layout, confidence-coloured overlay, editable text, low-confidence list that jumps to the cell |
+
+## Reproduce training / evaluation
+```
+python -m src.dataset --audit
+./run_ablations.sh      # main + ablation + 2nd-seed training queue (sequential; ~2 h on one consumer GPU)
+./run_eval.sh           # dev calibration + evaluation of every run + stress tests
+python -m src.evaluate --split blind --final --out logs/eval/blind_main.json   # ONCE, at the very end
+python -m src.report --sha <freeze-commit>                                      # -> EVAL_REPORT.md
+python -m pytest -q tests
+```
+Training logs: `logs/<run>/metrics.csv`, `loss_curve.png`, `train.log`, `config.json`; checkpoints in `checkpoints/<run>/{best,last}.pt`.
+
+## Known issues
+- On sparse lines (titles, few dots) the top/bottom dot-row ambiguity is resolved from the page-wide line lattice; with <4 lines it falls back to a percentile rule and can shift a line by one row.
+- Angelina dot-level ground truth is derived from cell boxes (layout fitted on train), so Angelina dot/cell numbers carry label noise; DSBI numbers are exact.
+- Page orientation: `auto_orient` (UI default) tries 0/90/180/270 deg using lattice fit and English letter statistics; it is not used in the benchmark numbers.
+- Grade-2 (contracted) Braille is not decoded unless Liblouis is installed and configured; Grade-1 only is evaluated.
+- Real micro-shadow photos from the team's phone (Phase 9) should be added in `data/raw/own/`; run `python -m src.pipeline <photo>` to check them.

@@ -10,3 +10,4 @@ python-multipart>=0.0.9
 pyttsx3>=2.90
 # optional (falls back to the built-in pure-Python 6-dot table if unavailable):
 # louis   # liblouis python bindings
+scipy>=1.11

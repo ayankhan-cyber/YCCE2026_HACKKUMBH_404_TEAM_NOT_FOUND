@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ED-03 Braille Reader — Teacher Verification</title>
+<style>
+  :root { --navy:#10265c; --green:#1b7f3b; --amber:#d98200; --red:#c0272d; --bg:#fff; --line:#cfd6e4; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 20px/1.5 Georgia, "Times New Roman", serif; color:#111; background:var(--bg); }
+  header { background:var(--navy); color:#fff; padding:18px 32px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  h1 { margin:0; font-size:34px; }
+  h2 { font-size:28px; color:var(--navy); margin:0 0 12px; border-bottom:3px solid var(--navy); padding-bottom:6px; }
+  main { max-width:1200px; margin:0 auto; padding:24px 32px 64px; }
+  section { margin:0 0 36px; }
+  button, .btn { font: bold 22px Georgia, serif; padding:16px 30px; border:3px solid var(--navy); background:var(--navy); color:#fff; border-radius:8px; cursor:pointer; }
+  button.alt { background:#fff; color:var(--navy); }
+  button.go { background:var(--green); border-color:var(--green); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  #badge { background:#fff; color:var(--navy); padding:8px 16px; border-radius:8px; font-size:18px; font-weight:bold; }
+  ul.tips { margin:8px 0 0 22px; padding:0; }
+  .strip { display:flex; gap:8px; flex-wrap:wrap; }
+  .stage { flex:1 1 150px; border:3px solid var(--line); border-radius:8px; padding:10px 12px; text-align:center; font-weight:bold; color:#667; }
+  .stage.run { border-color:var(--amber); color:var(--amber); }
+  .stage.done { border-color:var(--green); color:var(--green); }
+  .stage small { display:block; font-weight:normal; font-size:16px; }
+  .imgwrap { position:relative; display:inline-block; max-width:100%; border:3px solid var(--navy); }
+  .imgwrap img { display:block; max-width:100%; height:auto; }
+  .imgwrap canvas { position:absolute; left:0; top:0; width:100%; height:100%; cursor:pointer; }
+  #tip { position:fixed; background:#111; color:#fff; padding:6px 12px; border-radius:6px; font-size:20px; pointer-events:none; display:none; z-index:9; }
+  .legend span { display:inline-block; margin-right:22px; font-weight:bold; }
+  .sw { display:inline-block; width:20px; height:20px; vertical-align:middle; margin-right:6px; border:2px solid #000; }
+  textarea { width:100%; min-height:220px; font: 30px/1.5 "Courier New", monospace; padding:14px; border:3px solid var(--navy); border-radius:8px; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+  table { border-collapse:collapse; width:100%; font-size:20px; }
+  th, td { border:2px solid var(--line); padding:8px 12px; text-align:left; }
+  tr.low { background:#fdecec; cursor:pointer; } tr.medium { background:#fff6e0; cursor:pointer; }
+  tr.low:hover, tr.medium:hover { outline:3px solid var(--navy); }
+  details { border:3px solid var(--line); border-radius:8px; padding:10px 16px; }
+  summary { font-weight:bold; cursor:pointer; font-size:22px; color:var(--navy); }
+  .dbg { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:16px; margin-top:12px; }
+  .dbg img { width:100%; border:2px solid var(--line); } .dbg p { margin:4px 0; font-weight:bold; }
+  #msg { font-weight:bold; margin-top:10px; } .err { color:var(--red); }
+  .stat { display:inline-block; margin-right:26px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Braille Reader — Teacher Verification</h1>
+  <div id="badge">Dev metrics: loading…</div>
+</header>
+<main>
+
+<section>
+  <h2>1. Upload or capture a photo</h2>
+  <input id="file" type="file" accept="image/*" capture="environment" hidden>
+  <button class="go" id="pick">📷 Upload / Capture Photo</button>
+  <button class="alt" id="run" disabled>Read this page</button>
+  <ul class="tips">
+    <li>Hold the phone steady and square above the page; keep all page edges in view.</li>
+    <li>Tilt the flashlight about 15° above the paper so each dot casts a small shadow.</li>
+    <li>Avoid blur: tap to focus, and wait for the camera to settle before shooting.</li>
+  </ul>
+  <div id="msg"></div>
+</section>
+
+<section>
+  <h2>2. Pipeline progress</h2>
+  <div class="strip" id="strip"></div>
+</section>
+
+<section id="resultSec" hidden>
+  <h2>3. Photo with detected cells</h2>
+  <p class="legend">
+    <span><i class="sw" style="background:var(--green)"></i>high confidence</span>
+    <span><i class="sw" style="background:var(--amber)"></i>medium</span>
+    <span><i class="sw" style="background:var(--red)"></i>low — please check</span>
+    <label><input type="checkbox" id="showOv" checked> show boxes</label>
+  </p>
+  <div class="imgwrap" id="wrap"><img id="photo" alt="photo"><canvas id="cv"></canvas></div>
+  <p id="stats"></p>
+
+  <h2 style="margin-top:32px">4. Decoded text — edit to correct</h2>
+  <textarea id="text" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="speak">🔊 Read Aloud</button>
+    <button class="alt" id="dl">⬇ Download text</button>
+    <audio id="player" controls hidden></audio>
+  </div>
+
+  <h2 style="margin-top:32px">Low-confidence characters</h2>
+  <p>Click a row to jump to that cell on the photo.</p>
+  <table id="lowtbl"><thead><tr><th>#</th><th>Line</th><th>Char</th><th>Braille</th><th>Confidence</th></tr></thead><tbody></tbody></table>
+
+  <h2 style="margin-top:32px">Debug views</h2>
+  <details><summary>Show deskewed, flattened, micro-shadow map and grid</summary>
+    <div class="dbg" id="dbg"></div>
+  </details>
+</section>
+</main>
+<div id="tip"></div>
+
+<script>
+const STAGES = ["Preprocess", "Shadow", "CNN", "Grid", "Decode"];
+const $ = id => document.getElementById(id);
+let cells = [], scale = 1, hi = -1, thr = {high:.7, medium:.45}, selFile = null;
+
+function strip(state, t) {
+  $("strip").innerHTML = STAGES.map((s, i) => {
+    const st = state === "done" ? "done" : state === "run" ? (i === 0 ? "run" : "") : "";
+    const tm = t ? ` <small>${(t[i] * 1000).toFixed(0)} ms</small>` : "";
+    return `<div class="stage ${st}">${i + 1}. ${s}${tm}</div>`;
+  }).join("");
+}
+strip("idle");
+
+fetch("/metrics").then(r => r.json()).then(m => {
+  $("badge").textContent = m.available
+    ? `Dev F1 ${(m.cell_exact_F1 * 100).toFixed(1)}% · dot F1 ${(m.dot_F1 * 100).toFixed(1)}% · CER ${(m.CER * 100).toFixed(1)}%`
+    : "Dev metrics: not yet computed";
+});
+
+$("pick").onclick = () => $("file").click();
+$("file").onchange = e => {
+  selFile = e.target.files[0]; $("run").disabled = !selFile;
+  $("msg").textContent = selFile ? "Selected: " + selFile.name : "";
+  if (selFile) $("run").click();
+};
+$("run").onclick = async () => {
+  if (!selFile) return;
+  $("run").disabled = true; $("msg").className = ""; $("msg").textContent = "Reading page… (all processing is local)";
+  strip("run");
+  const fd = new FormData(); fd.append("file", selFile);
+  try {
+    const r = await fetch("/predict", { method: "POST", body: fd });
+    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    show(await r.json());
+  } catch (e) { $("msg").className = "err"; $("msg").textContent = "Error: " + e.message; strip("idle"); }
+  $("run").disabled = false;
+};
+
+function show(d) {
+  const t = d.timings;
+  strip("done", [t.preprocess * .5, t.preprocess * .5, t.detect, t.grid, t.decode]);
+  $("msg").textContent = "Done in " + Object.values(t).reduce((a, b) => a + b, 0).toFixed(1) + " s.";
+  cells = d.cells; scale = d.scale; thr = d.thresholds;
+  $("resultSec").hidden = false;
+  const img = $("photo"); img.onload = draw; img.src = d.image;
+  $("text").value = d.text;
+  const fl = d.flags.page_found ? "page outline found" : "<b style='color:var(--red)'>page outline NOT found — used full frame</b>";
+  $("stats").innerHTML = `<span class="stat">Cells: <b>${cells.length}</b></span><span class="stat">Lines: <b>${d.n_lines}</b></span>` +
+    `<span class="stat">Dots: <b>${d.n_dots}</b></span><span class="stat">Back-side dents rejected: <b>${d.n_verso_rejected}</b></span>` +
+    `<span class="stat">Light direction ≈ <b>${d.light_dir_deg.toFixed(0)}°</b></span><span class="stat">${fl}</span>`;
+  const low = cells.map((c, i) => [c, i]).filter(([c]) => c.level !== "high").sort((a, b) => a[0].confidence - b[0].confidence);
+  $("lowtbl").tBodies[0].innerHTML = low.length ? low.map(([c, i]) =>
+    `<tr class="${c.level}" data-i="${i}"><td>${i + 1}</td><td>${c.line + 1}</td><td><b>${c.char}</b></td><td style="font-size:30px">${c.unicode}</td><td>${(c.confidence * 100).toFixed(0)}% (${c.level})</td></tr>`).join("")
+    : `<tr><td colspan="5">All characters are high confidence.</td></tr>`;
+  document.querySelectorAll("#lowtbl tr[data-i]").forEach(tr => tr.onclick = () => jump(+tr.dataset.i));
+  $("dbg").innerHTML = [["deskewed", "Deskewed page"], ["flattened", "Illumination-flattened"], ["shadow_map", "Micro-shadow (relief) map"], ["grid", "Dots + reconstructed grid"]]
+    .map(([k, n]) => `<div><p>${n}</p><img src="${d.debug[k]}"></div>`).join("");
+}
+
+const COL = { high: "#1b7f3b", medium: "#d98200", low: "#c0272d" };
+function draw() {
+  const img = $("photo"), cv = $("cv");
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height);
+  if (!$("showOv").checked) return;
+  g.lineWidth = Math.max(2, cv.width / 500);
+  cells.forEach((c, i) => {
+    const [x0, y0, x1, y1] = c.bbox.map(v => v * scale);
+    g.strokeStyle = COL[c.level]; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    if (i === hi) { g.fillStyle = COL[c.level] + "55"; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.lineWidth *= 2; g.strokeRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8); g.lineWidth /= 2; }
+  });
+}
+$("showOv").onchange = draw;
+function cellAt(ev) {
+  const r = $("cv").getBoundingClientRect(), k = $("cv").width / r.width;
+  const x = (ev.clientX - r.left) * k / 1, y = (ev.clientY - r.top) * k;
+  return cells.findIndex(c => x >= c.bbox[0] * scale && x <= c.bbox[2] * scale && y >= c.bbox[1] * scale && y <= c.bbox[3] * scale);
+}
+$("cv").onmousemove = ev => {
+  const i = cellAt(ev), tip = $("tip");
+  if (i < 0) { tip.style.display = "none"; return; }
+  const c = cells[i];
+  tip.style.display = "block"; tip.style.left = ev.clientX + 14 + "px"; tip.style.top = ev.clientY + 14 + "px";
+  tip.innerHTML = `${c.unicode} &nbsp;<b>${c.char}</b> &nbsp;${(c.confidence * 100).toFixed(0)}%`;
+};
+$("cv").onmouseleave = () => $("tip").style.display = "none";
+$("cv").onclick = ev => { const i = cellAt(ev); if (i >= 0) { hi = i; draw(); } };
+function jump(i) {
+  hi = i; draw();
+  const c = cells[i], r = $("cv").getBoundingClientRect(), k = r.width / $("cv").width;
+  window.scrollTo({ top: window.scrollY + r.top + c.bbox[1] * scale * k - window.innerHeight / 3, behavior: "smooth" });
+}
+
+$("dl").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([$("text").value], { type: "text/plain" }));
+  a.download = "braille_text.txt"; a.click();
+};
+$("speak").onclick = async () => {
+  $("speak").disabled = true;
+  try {
+    const r = await fetch("/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: $("text").value }) });
+    if (!r.ok) throw new Error((await r.json()).detail);
+    const p = $("player"); p.src = URL.createObjectURL(await r.blob()); p.hidden = false; p.play();
+  } catch (e) { $("msg").className = "err"; $("msg").textContent = "Audio error: " + e.message; }
+  $("speak").disabled = false;
+};
+</script>
+</body>
+</html>
