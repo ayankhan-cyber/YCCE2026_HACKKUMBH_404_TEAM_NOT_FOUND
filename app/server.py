@@ -51,12 +51,60 @@ def index() -> FileResponse:
 @app.get("/metrics")
 def metrics() -> dict:
     """Dev-set numbers shown in the UI badge (read from the committed evaluation output; blind is not shown)."""
-    f = ROOT / "logs" / "eval_dev.json"
+    f = ROOT / "logs" / "eval" / "dev_current.json"
     if not f.exists():
         return {"available": False}
     d = json.loads(f.read_text())
     return {"available": True, "dot_F1": d.get("dot_F1"), "cell_exact_F1": d.get("cell_exact_F1"), "CER": d.get("CER"),
             "verso_FPR": d.get("verso_FPR"), "split": d.get("split")}
+
+
+def _final_run() -> str:
+    f = ROOT / "checkpoints" / "FINAL"
+    return f.read_text().strip() if f.exists() else "main"
+
+
+def _jload(rel: str):
+    f = ROOT / rel
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+
+@app.get("/api/performance")
+def performance() -> dict:
+    """Everything the Model Performance view shows -- read from committed logs/evaluation files only (nothing hardcoded)."""
+    import csv
+    run = _final_run()
+    hist = []
+    mf = ROOT / "logs" / run / "metrics.csv"
+    if mf.exists():
+        with mf.open(encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                hist.append({k: float(v) for k, v in r.items() if v not in ("", None)})
+    cur = _jload("logs/eval/dev_current.json")
+    cands = []
+    for name, label in (("dev_baseline_v2", "Previous grid (frozen row/line logic)"), ("dev_current", "Current final model"),
+                        ("dev_dsbi_focus_adaptive", "DSBI-focused detector"), ("dev_balanced", "Balanced-sampling detector")):
+        j = _jload(f"logs/eval/{name}.json")
+        if j:
+            cands.append(dict(name=label, ckpt=j.get("ckpt"), thr=j.get("thr"),
+                              **{k: j.get(k) for k in ("dot_F1", "cell_exact_F1", "CER", "WER", "exact_page_accuracy", "verso_FPR")}))
+    ds = {}
+    ann = _jload("data/processed/annotations.json") or []
+    byid = {r["id"]: r for r in ann}
+    for sp in ("train", "dev", "blind"):
+        j = _jload(f"data/splits/{sp}.json") or {}
+        ids = j.get("ids") or j.get("pages") or []
+        c = {"angelina": 0, "dsbi": 0}
+        for i in ids:
+            r = byid.get(i if isinstance(i, str) else i.get("id"))
+            if r:
+                c[r["source"]] = c.get(r["source"], 0) + 1
+        ds[sp] = dict(pages=j.get("n", len(ids)), **c)
+    thr = _jload(f"checkpoints/{run}/threshold.json") or {}
+    ck = ROOT / "checkpoints" / run / "best.pt"
+    return dict(run=run, checkpoint=dict(path=f"checkpoints/{run}/best.pt", size_mb=round(ck.stat().st_size / 1e6, 2) if ck.exists() else None,
+                                         threshold=thr.get("thr")),
+                history=hist, dev=cur, candidates=cands, dataset=ds, decoder=decode.backend())
 
 
 @app.post("/predict")

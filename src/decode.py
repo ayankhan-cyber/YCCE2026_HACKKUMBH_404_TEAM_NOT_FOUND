@@ -96,7 +96,7 @@ _BH_CONS = {5: ("k", "\u0915"), 40: ("kh", "\u0916"), 27: ("g", "\u0917"), 35: (
             56: ("\u1e37", "\u0933")}
 _BH_VIRAMA, _BH_ANUSVARA, _BH_VISARGA = 8, 48, 32
 _BH_PUNCT = {2: ",", 50: ".", 38: "?", 22: "!", 18 + 0: None}
-SCRIPTS = ("english", "bharati-roman", "bharati-devanagari", "braille")
+SCRIPTS = ("english", "english-g2", "bharati-roman", "bharati-devanagari", "braille")
 
 
 def _bharati_decode(masks: list[int | None], dev: bool) -> str:
@@ -140,11 +140,121 @@ def _bharati_decode(masks: list[int | None], dev: bool) -> str:
     return "".join(out)
 
 
+# ---------------------------------------------------------------------------------------------- English Grade 2 (basic)
+# Pure-Python, offline, deterministic subset of contracted English braille (UEB-style): alphabetic wordsigns, strong
+# contractions and groupsigns with the standard position rules. EXPERIMENTAL: no Liblouis; rare contractions and
+# context-dependent cases are left as the braille glyph rather than guessed.
+_G2_WORD = {3: "but", 9: "can", 25: "do", 17: "every", 11: "from", 27: "go", 19: "have", 26: "just", 5: "knowledge",
+            7: "like", 13: "more", 29: "not", 15: "people", 31: "quite", 23: "rather", 14: "so", 30: "that", 37: "us",
+            39: "very", 58: "will", 45: "it", 61: "you", 53: "as", 47: "and", 63: "for", 55: "of", 46: "the", 62: "with",
+            33: "child", 41: "shall", 57: "this", 49: "which", 51: "out", 12: "still", 34: "enough", 22: "were",
+            38: "his", 52: "was", 20: "in", 6: "be"}
+_G2_STRONG = {33: "ch", 41: "sh", 57: "th", 49: "wh", 51: "ou", 42: "ow", 43: "ed", 59: "er", 28: "ar", 12: "st",
+              44: "ing", 20: "in", 34: "en", 47: "and", 63: "for", 55: "of", 46: "the", 62: "with"}
+_G2_MID = {2: "ea", 6: "bb", 18: "cc", 22: "ff", 54: "gg"}     # lower groupsigns, only between two letters
+_G2_END_PUNCT = {2: ",", 6: ";", 18: ":", 50: ".", 22: "!", 38: "?", 52: '"', 36: "-", 4: "'", 54: '"'}
+_G2_LETTER_MASKS = set(_LETTERS)
+# two-cell contractions: prefix cell (dots 56 / 46 / 5 / 45 / 456) + letter cell
+_P56, _P46, _P5, _P45, _P456 = 48, 40, 16, 24, 56
+_G2_PREFIX = {}
+for _pre, _tab in ((_P56, {"e": "ence", "l": "ful", "n": "tion", "s": "ness", "t": "ment", "y": "ity"}),
+                   (_P46, {"d": "ound", "e": "ance", "n": "sion", "s": "less", "t": "ount"}),
+                   (_P5, {"d": "day", "e": "ever", "f": "father", "h": "here", "k": "know", "m": "mother", "n": "name",
+                          "o": "one", "p": "part", "q": "question", "r": "right", "s": "some", "t": "time", "u": "under",
+                          "w": "work", "y": "young", "th": "through", "wh": "where", "ou": "ought", "ch": "character",
+                          "the": "there"}),
+                   (_P45, {"u": "upon", "the": "these", "th": "those", "wh": "whose", "w": "word"}),
+                   (_P456, {"c": "cannot", "h": "had", "m": "many", "s": "spirit", "w": "world", "the": "their"})):
+    _inv = {v: k for k, v in {**{c: ch for c, ch in _LETTERS.items()}, 33: "ch", 41: "sh", 57: "th", 49: "wh", 51: "ou",
+                               46: "the", 62: "with"}.items()}
+    for _k, _v in _tab.items():
+        if _k in _inv:
+            _G2_PREFIX[(_pre, _inv[_k])] = _v
+
+
+def _g2_word(w: list[int]) -> str:
+    """Decode one space-delimited run of cells."""
+    cap = capword = False
+    i = 0
+    cells = list(w)
+    out: list[str] = []
+    lead: list[str] = []
+    while cells and cells[0] == CAPITAL:
+        if cap:
+            capword = True
+        cap = True
+        cells.pop(0)
+    # trailing punctuation
+    tail: list[str] = []
+    while cells and len(cells) > 1 and cells[-1] in _G2_END_PUNCT and cells[-1] not in _G2_LETTER_MASKS and not (
+            cells[-1] in _G2_MID and len(cells) > 2 and cells[-2] in _G2_LETTER_MASKS and False):
+        tail.insert(0, _G2_END_PUNCT[cells.pop()])
+        if len(tail) >= 2:
+            break
+    if not cells:
+        return "".join(tail)
+    if cells[0] == NUMBER:
+        return "".join(_DIGITS.get(m, to_unicode(m)) for m in cells[1:]) + "".join(tail)
+    if len(cells) == 1:
+        m = cells[0]
+        t = _G2_WORD.get(m) or _LETTERS.get(m) or _PUNCT.get(m) or to_unicode(m)
+        if m in _G2_WORD and m not in (47, 63, 55, 46, 62):
+            t = _G2_WORD[m]
+        elif m in (47, 63, 55, 46, 62):
+            t = _G2_WORD[m]
+        return (t.upper() if cap else t) + "".join(tail)
+    n = len(cells)
+    skip = False
+    for k, m in enumerate(cells):
+        if skip:
+            skip = False
+            continue
+        first, last = k == 0, k == n - 1
+        if k + 1 < n and (m, cells[k + 1]) in _G2_PREFIX:
+            out.append(_G2_PREFIX[(m, cells[k + 1])])
+            skip = True
+            continue
+        prev_l = k > 0 and (cells[k - 1] in _G2_LETTER_MASKS or cells[k - 1] in _G2_STRONG)
+        next_l = k + 1 < n and (cells[k + 1] in _G2_LETTER_MASKS or cells[k + 1] in _G2_STRONG)
+        if m in _G2_LETTER_MASKS:
+            out.append(_LETTERS[m])
+        elif m in _G2_MID and prev_l and next_l:
+            out.append(_G2_MID[m])
+        elif m == 50 and first and n > 2:
+            out.append("dis")
+        elif m == 18 and first and n > 2:
+            out.append("con")
+        elif m in _G2_STRONG and not (m == 44 and first):
+            out.append(_G2_STRONG[m])
+        elif m in _PUNCT and (first or last):
+            out.append(_PUNCT[m])
+        else:
+            out.append(to_unicode(m))
+    txt = "".join(out)
+    if capword:
+        txt = txt.upper()
+    elif cap:
+        txt = txt[:1].upper() + txt[1:]
+    return txt + "".join(tail)
+
+
+def _g2_decode(masks: list[int | None]) -> str:
+    words: list[list[int]] = [[]]
+    for m in masks:
+        if m is None or m == 0:
+            words.append([])
+        else:
+            words[-1].append(int(m))
+    return " ".join(_g2_word(w) if w else "" for w in words)
+
+
 def decode_line_script(masks: list[int | None], script: str = "english") -> str:
     if script == "bharati-roman":
         return _bharati_decode(masks, False)
     if script == "bharati-devanagari":
         return _bharati_decode(masks, True)
+    if script == "english-g2":
+        return _g2_decode(masks)
     if script == "braille":
         return "".join(" " if (m is None or m == 0) else to_unicode(m) for m in masks)
     return decode_line(masks)
