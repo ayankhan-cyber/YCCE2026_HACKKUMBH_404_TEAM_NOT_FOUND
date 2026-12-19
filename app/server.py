@@ -129,14 +129,13 @@ async def predict(file: UploadFile = File(...), script: str = Form("english")) -
         cv2.rectangle(grid_vis, (x0, y0), (x1, y1), (0, 140, 255), 1)
     for x, y, _ in out["dots_flat"]:
         cv2.circle(grid_vis, (int(x), int(y)), 3, (0, 0, 255), -1)
-    cells = [dict(c, level="high" if c["confidence"] >= CONF_HIGH else "medium" if c["confidence"] >= CONF_MED else "low")
-             for c in out["cells"]]
+    cells = out["cells"]
     lines_n = out["text"].count("\n") + 1 if out["text"] else 0
     return JSONResponse(dict(
         text=out["text"], lines=out["lines_masks"], script=script, cells=cells, flags=out["flags"], decoder=out["decoder"], timings=out["timings"],
         light_dir_deg=out["light_dir_deg"], n_dots=out["n_dots"], n_verso_rejected=out["n_verso_rejected"],
         n_lines=lines_n, orientation_deg=out["orientation_deg"], grid_quality=out["grid_quality"],
-        size=[img.shape[1], img.shape[0]], thresholds=dict(high=CONF_HIGH, medium=CONF_MED),
+        size=[img.shape[1], img.shape[0]], thresholds=out["thresholds"],
         image=_b64(_fit(img)), scale=_fit(img).shape[1] / img.shape[1],
         overlay=_b64(_fit(render_overlay(img, out, show_chars=False))),
         debug=dict(deskewed=_b64(_fit(prep.warped)), flattened=_b64(prep.flat, ".png"),

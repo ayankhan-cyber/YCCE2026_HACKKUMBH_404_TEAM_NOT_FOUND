@@ -56,8 +56,6 @@ with tab_scan:
                     img = fit(img, 3200)
                 out = get_pipeline().run(img, auto_orient=True, script=script)
             dbg = out.pop("debug")
-            for c in out["cells"]:
-                c["level"] = "high" if c["confidence"] >= CONF_HIGH else "medium" if c["confidence"] >= CONF_MED else "low"
             st.session_state.update(
                 result=dict(out, script=script, n_lines=out["text"].count("\n") + 1 if out["text"] else 0),
                 original=rgb(fit(img)), overlay=rgb(fit(render_overlay(img, out, show_chars=False))),

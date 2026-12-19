@@ -20,6 +20,7 @@ import torch
 from scipy.spatial import cKDTree
 
 from . import decode, grid, verso
+from . import flagmodel
 from .model import extract_dots, make_model
 from .preprocess import TARGET_PITCH, Prep, preprocess
 from .shadow import FeatureConfig, compute_features, estimate_light
@@ -159,6 +160,8 @@ class Pipeline:
     def __init__(self, ckpt: str | Path | None = None, seed: int = 42, device: str | None = None):
         set_seed(seed)
         self.det = Detector(ckpt, device)
+        self.flag = flagmodel.load(self.det.ckpt)       # learned review score (optional)
+        self.conf_high, self.conf_med = (self.flag.hi, self.flag.med) if self.flag else (CONF_HIGH, CONF_MED)
 
     def _refine_scale(self, img, prep, d, use_flatten, use_page_detect):
         """Pick the scale at which the detector's dots sit one TARGET_PITCH apart.
@@ -236,8 +239,13 @@ class Pipeline:
             o = _map_back(bb, prep) if flip == 0 else bb / prep.scale
             cells.append(dict(bbox=[float(o[:, 0].min()), float(o[:, 1].min()), float(o[:, 0].max()), float(o[:, 1].max())],
                               bbox_flat=c.bbox, mask=c.mask, char=decode.char_for(c.mask), unicode=decode.to_unicode(c.mask),
-                              confidence=round(c.conf, 4), line=c.line, index=c.k, residual=round(c.resid, 4)))
-        out = dict(timings=dict(preprocess=t1 - t0, detect=t2 - t1, grid=t3 - t2, decode=t4 - t3), text=text, cells=cells, flags=prep.flags, orientation_deg=flip, decoder=decode.backend(),
+                              confidence=round(c.conf, 4), line=c.line, index=c.k, residual=round(c.resid, 4),
+                              slot_conf=[round(float(v), 3) for v in c.slot_conf]))
+        if self.flag:
+            self.flag.apply(cells)
+        for c in cells:
+            c["level"] = "high" if c["confidence"] >= self.conf_high else "medium" if c["confidence"] >= self.conf_med else "low"
+        out = dict(thresholds=dict(high=self.conf_high, medium=self.conf_med), timings=dict(preprocess=t1 - t0, detect=t2 - t1, grid=t3 - t2, decode=t4 - t3), text=text, cells=cells, flags=prep.flags, orientation_deg=flip, decoder=decode.backend(),
                    lines_masks=res.lines, script=script, n_dots=int(len(kept)), n_verso_rejected=int(len(rej)),
                    light_dir_deg=float(np.rad2deg(d.theta)), grid_quality=res.quality,
                    dots_flat=kept.tolist(), dots_orig=_map_back(kept, prep).tolist() if len(kept) else [],
@@ -254,7 +262,8 @@ def render_overlay(img: np.ndarray, out: dict, show_chars: bool = True) -> np.nd
     t = max(1, int(round(vis.shape[1] / 700)))
     for c in out["cells"]:
         conf = c["confidence"]
-        col = (60, 170, 40) if conf >= CONF_HIGH else (0, 170, 255) if conf >= CONF_MED else (40, 40, 220)
+        lv = c.get("level") or ("high" if conf >= CONF_HIGH else "medium" if conf >= CONF_MED else "low")
+        col = {"high": (60, 170, 40), "medium": (0, 170, 255), "low": (40, 40, 220)}[lv]
         x0, y0, x1, y1 = map(int, c["bbox"])
         cv2.rectangle(vis, (x0, y0), (x1, y1), col, t)
         if show_chars and c["char"].strip():
