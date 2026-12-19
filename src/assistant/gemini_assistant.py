@@ -77,7 +77,7 @@ class Assistant:
             return {"answer": fallback, "source": "local", "note": "GEMINI_API_KEY is not set"}
         prompt = f"{SYSTEM}\nAnswer in {language}.\n\n" + (f"Recognition result:\n{summarize(result)}\n\n" if result else "") + f"Question: {question}"
         body = {"contents": [{"parts": [{"text": prompt}]}]}
-        url = ENDPOINT.format(model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"))
+        url = ENDPOINT.format(model=os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest"))
         err = "unknown error"
         for attempt in range(self.retries + 1):
             try:

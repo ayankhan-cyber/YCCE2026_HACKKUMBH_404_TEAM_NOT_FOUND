@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader
 
 from .dotdata import DotCropDataset, build_cache, CACHE
 from .metrics import match_points, prf, verso_false_positives
-from .model import DotNet, detection_loss, extract_dots
+from .model import detection_loss, extract_dots, make_model
 from .shadow import FeatureConfig, compute_features
 from .utils import DEFAULT_SEED, ROOT, set_seed, setup_logging
 
@@ -77,6 +77,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--synth-prob", type=float, default=0.35)
     ap.add_argument("--dsbi-weight", type=float, default=0.6, help="sampling weight of DSBI pages relative to Angelina (1.0)")
+    ap.add_argument("--arch", choices=["dotnet", "yolo"], default="dotnet", help="detector head: CenterNet-style DotNet or YOLO-style decoupled head")
     ap.add_argument("--no-polarity", action="store_true")
     ap.add_argument("--no-micro-shadow", action="store_true")
     ap.add_argument("--no-verso-head", action="store_true")
@@ -100,7 +101,7 @@ def main() -> None:
     tl = DataLoader(train_ds, a.bs, shuffle=False, num_workers=a.workers, persistent_workers=a.workers > 0,
                     worker_init_fn=_wif, generator=g, drop_last=True)
     dl = DataLoader(dev_ds, 24, shuffle=False, num_workers=0)
-    model = DotNet().to(dev)
+    model = make_model(a.arch).to(dev)
     log.info("params: %d | device %s | cfg %s | verso_head=%s", sum(p.numel() for p in model.parameters()), dev, cfg, vw > 0)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.epochs * a.iters, pct_start=0.15)

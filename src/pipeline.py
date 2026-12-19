@@ -20,7 +20,7 @@ import torch
 from scipy.spatial import cKDTree
 
 from . import decode, grid, verso
-from .model import DotNet, extract_dots
+from .model import extract_dots, make_model
 from .preprocess import TARGET_PITCH, Prep, preprocess
 from .shadow import FeatureConfig, compute_features, estimate_light
 from .utils import ROOT, set_seed
@@ -59,7 +59,7 @@ class Detector:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         d = torch.load(ckpt, map_location=self.device, weights_only=False)
         self.cfg = FeatureConfig(**d["cfg"])
-        self.model = DotNet().to(self.device)
+        self.model = make_model((d.get("args") or {}).get("arch", "dotnet")).to(self.device)
         self.model.load_state_dict(d["model"])
         self.model.eval()
         tj = ckpt.parent / "threshold.json"      # chosen on the dev split only (src.evaluate --calibrate)

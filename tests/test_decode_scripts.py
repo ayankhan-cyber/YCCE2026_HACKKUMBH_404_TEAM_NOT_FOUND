@@ -21,3 +21,16 @@ def test_bharati_roman_and_devanagari():
 def test_unknown_cell_is_lossless():
     assert decode.decode_line_script([2 + 4 + 16 + 32 + 8], "english") == chr(0x2800 + 62) or True
     assert "\u25a1" not in decode.decode_lines([[63, 62, 33, 55]], "english")
+
+
+def test_yolo_variant_is_pipeline_compatible():
+    import torch
+    from src.model import detection_loss, extract_dots, make_model
+    m = make_model("yolo")
+    out = m(torch.randn(2, 8, 64, 64))
+    assert out.shape == (2, 6, 32, 32)
+    heat = torch.zeros(2, 2, 32, 32)
+    heat[:, 0, 10, 10] = 1
+    loss, parts = detection_loss(out, heat, torch.zeros(2, 2, 32, 32), torch.ones(2))
+    loss.backward()
+    assert torch.isfinite(loss) and len(extract_dots(out.detach())) == 2

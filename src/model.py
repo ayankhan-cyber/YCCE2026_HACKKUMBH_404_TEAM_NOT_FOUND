@@ -37,14 +37,48 @@ class DotNet(nn.Module):
         with torch.no_grad():
             self.head[-1].bias[:2] = -2.19              # focal-loss prior (p = 0.1)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def features(self, x: torch.Tensor) -> torch.Tensor:
         e1 = self.e1(x)
         e2 = self.e2(F.max_pool2d(e1, 2))
         e3 = self.e3(F.max_pool2d(e2, 2))
         e4 = self.mid(self.e4(F.max_pool2d(e3, 2)))
         d3 = self.u3(torch.cat([F.interpolate(e4, size=e3.shape[2:], mode="bilinear", align_corners=False), e3], 1))
-        d2 = self.u2(torch.cat([F.interpolate(d3, size=e2.shape[2:], mode="bilinear", align_corners=False), e2], 1))
-        return self.head(d2)
+        return self.u2(torch.cat([F.interpolate(d3, size=e2.shape[2:], mode="bilinear", align_corners=False), e2], 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.head(self.features(x))
+
+
+def _cbs(i: int, o: int) -> nn.Sequential:
+    return nn.Sequential(nn.Conv2d(i, o, 3, padding=1, bias=False), nn.BatchNorm2d(o), nn.SiLU(inplace=True))
+
+
+class YoloDotNet(DotNet):
+    """YOLO-style single-stage detector: same random-init backbone, *decoupled* anchor-free head.
+
+    Separate branches (as in YOLOX / YOLOv8) with SiLU:  cls branch -> (recto, verso) objectness/class logits;
+    reg branch -> sub-pixel centre offset (dx, dy) and box size (w, h, in output cells, log-space).
+    Output (B,6,H/2,W/2): channels 0-3 are identical in meaning to DotNet (so the whole pipeline is unchanged),
+    channels 4-5 = log(w), log(h).  The datasets annotate dot *centres* only, so box size supervision is a
+    fixed fraction of the dot pitch (BOX_FRAC); it is a presentation box, not a measured dot extent."""
+
+    BOX_FRAC = 0.5      # box side = 0.5 * pitch (target pitch 10 px -> 5 px)
+
+    def __init__(self, in_ch: int = N_CHANNELS, w: int = 32):
+        super().__init__(in_ch, w)
+        del self.head
+        self.cls = nn.Sequential(_cbs(2 * w, w), _cbs(w, w), nn.Conv2d(w, 2, 1))
+        self.reg = nn.Sequential(_cbs(2 * w, w), _cbs(w, w), nn.Conv2d(w, 4, 1))
+        nn.init.constant_(self.cls[-1].bias, -2.19)
+        nn.init.constant_(self.reg[-1].bias, 0.0)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        f = self.features(x)
+        return torch.cat([self.cls(f), self.reg(f)], 1)
+
+
+def make_model(arch: str = "dotnet") -> nn.Module:
+    return YoloDotNet() if arch == "yolo" else DotNet()
 
 
 def focal_loss(logit: torch.Tensor, gt: torch.Tensor, valid: torch.Tensor | None = None) -> torch.Tensor:
@@ -69,6 +103,10 @@ def detection_loss(out: torch.Tensor, heat: torch.Tensor, off: torch.Tensor, ver
     m = heat[:, 0:1].eq(1).float()
     lo = (F.l1_loss(out[:, 2:4], off, reduction="none") * m).sum() / m.sum().clamp(min=1.0) / 2
     tot = lr + verso_weight * lv + 0.5 * lo
+    if out.shape[1] >= 6:        # YOLO variant: box-size regression at dots (target = BOX_FRAC * pitch in output cells)
+        tgt = torch.log(torch.tensor(YoloDotNet.BOX_FRAC * 10.0 / 2.0, device=out.device))
+        lb = ((out[:, 4:6] - tgt).abs() * m).sum() / m.sum().clamp(min=1.0) / 2
+        tot = tot + 0.25 * lb
     return tot, dict(recto=float(lr), verso=float(lv), off=float(lo))
 
 
