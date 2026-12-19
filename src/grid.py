@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import cv2
+import os
+
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -248,6 +250,50 @@ def _global_cell_pitch(xs_by_line: list[np.ndarray], p: float) -> float:
     return float(cands[int(np.argmax(tot))])
 
 
+USE_VITERBI = os.environ.get("GRID_VITERBI", "1") == "1"
+
+
+def _viterbi_cols(x: np.ndarray, p: float, c: float, sig: float = float(os.environ.get("GRID_SIG", "0.3")), max_n: int = 4):
+    """Assign dots of one line to (cell index k, column 0/1) from *local* column gaps only.
+
+    1-D cluster the x positions into dot columns, then run a Viterbi over the columns with label L/R:
+    a step to the next column of ``n`` cells later with labels (a -> b) is expected at  n*c + (b - a)*p
+    (n = 0 only for L -> R, i.e. the two columns of one cell).  Local gaps follow perspective drift
+    automatically, unlike a single global lattice."""
+    o = np.argsort(x)
+    xs = x[o]
+    cid = np.zeros(len(x), int)
+    cur, mean, n = 0, xs[0], 1
+    for i in range(1, len(xs)):
+        if xs[i] - mean > 0.4 * p:
+            cur += 1; mean, n = xs[i], 1
+        else:
+            n += 1; mean += (xs[i] - mean) / n
+        cid[o[i]] = cur
+    ncl = cur + 1
+    X = np.array([x[cid == j].mean() for j in range(ncl)])
+    INF = 1e9
+    cost = np.zeros((ncl, 2)); back = np.zeros((ncl, 2), int); step = np.zeros((ncl, 2), int)
+    for j in range(1, ncl):
+        dx = X[j] - X[j - 1]
+        for b in (0, 1):
+            best = (INF, 0, 0)
+            for a in (0, 1):
+                for nn in range(0 if (a == 0 and b == 1) else 1, max_n + 1):
+                    v = cost[j - 1, a] + ((dx - (nn * c + (b - a) * p)) / (sig * p)) ** 2
+                    if v < best[0]:
+                        best = (v, a, nn)
+            cost[j, b], back[j, b], step[j, b] = best
+    lab = np.zeros(ncl, int)
+    lab[-1] = int(np.argmin(cost[-1]))
+    for j in range(ncl - 1, 0, -1):
+        lab[j - 1] = back[j, lab[j]]
+    k = np.zeros(ncl, int)
+    for j in range(1, ncl):
+        k[j] = k[j - 1] + step[j, lab[j]]
+    return k[cid], lab[cid]
+
+
 def _slot_xy(x_cell: float, m: float, p: float) -> list[tuple[float, float]]:
     """Expected slot centres of dots 1..6 for a cell whose left column is at ``x_cell`` and mid row at ``m``."""
     return [(x_cell + (i // 3) * p, m + ((i % 3) - 1) * p) for i in range(6)]
@@ -345,6 +391,12 @@ def reconstruct(pts: np.ndarray, pitch: float = 10.0, heat: np.ndarray | None = 
             else:
                 drift = np.full(len(x), np.median(rx))
         rx = x - drift - (phi + kk * cl + col * p)
+        xl_map: dict[int, float] = {}
+        if USE_VITERBI and len(x) >= 4:
+            kk, col = _viterbi_cols(x, p, cl if len(x) >= 24 else c)
+            drift = np.zeros(len(x))
+            xl_map = {int(kv_): float(np.median((x - col * p)[kk == kv_])) for kv_ in np.unique(kk)}
+            rx = x - np.array([xl_map[int(kv_)] for kv_ in kk]) - col * p
         # --- assemble cells
         by_k: dict[int, list[int]] = {}
         for t in range(len(x)):
@@ -365,7 +417,7 @@ def reconstruct(pts: np.ndarray, pitch: float = 10.0, heat: np.ndarray | None = 
                 if s not in slot_best or sc[ii[t]] > sc[ii[slot_best[s]]]:
                     slot_best[s] = t
             mask = sum(1 << s for s in slot_best)
-            xl = float(np.median([x[t] - drift[t] - col[t] * p for t in by_k[kv]])) if False else phi + kv * cl + float(np.median(drift[by_k[kv]]))
+            xl = xl_map[kv] if xl_map else phi + kv * cl + float(np.median(drift[by_k[kv]]))
             xm_ = float(np.median(x[by_k[kv]]))
             mm = float(m_fn(xm_))
             res = float(np.sqrt(np.mean([(rx[t] / p) ** 2 + (ry[t] / p) ** 2 for t in slot_best.values()])))

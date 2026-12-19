@@ -83,11 +83,13 @@ def performance() -> dict:
                 hist.append({k: float(v) for k, v in r.items() if v not in ("", None)})
     cur = _jload("logs/eval/dev_current.json")
     cands = []
-    for name, label in (("dev_baseline_v2", "Previous grid (frozen row/line logic)"), ("dev_current", "Current final model"),
-                        ("dev_dsbi_focus_adaptive", "DSBI-focused detector"), ("dev_balanced", "Balanced-sampling detector")):
+    for name, label, short in (("dev_baseline_v2", "Earlier grid (frozen row/line logic)", "Earlier"),
+                               ("dev_lattice_grid", "Previous model + lattice grid", "Previous"),
+                               ("dev_dsbi_focus_viterbi", "DSBI-focused detector", "DSBI-focus"),
+                               ("dev_current", "Current final model", "Current")):
         j = _jload(f"logs/eval/{name}.json")
         if j:
-            cands.append(dict(name=label, ckpt=j.get("ckpt"), thr=j.get("thr"),
+            cands.append(dict(name=label, short=short, ckpt=j.get("ckpt"), thr=j.get("thr"),
                               **{k: j.get(k) for k in ("dot_F1", "cell_exact_F1", "CER", "WER", "exact_page_accuracy", "verso_FPR")}))
     ds = {}
     ann = _jload("data/processed/annotations.json") or []

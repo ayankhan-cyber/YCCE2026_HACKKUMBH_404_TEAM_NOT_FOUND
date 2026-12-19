@@ -1,6 +1,6 @@
 """BRAILLE VISION AI -- Streamlit front end for the same trained pipeline the FastAPI app uses.
 
-    streamlit run app.py
+    streamlit run streamlit_app.py
 """
 from __future__ import annotations
 

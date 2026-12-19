@@ -424,7 +424,7 @@ fetch("/api/performance").then(r => r.json()).then(P => {
   lineChart($("chF1"), H.map(h => h.epoch), H.map(h => h.dev_f1), CCOL[0], "F1", v => (v * 100).toFixed(1) + "%", 1);
   lineChart($("chLoss"), H.map(h => h.epoch), H.map(h => h.dev_loss), CCOL[2], "Loss", v => v.toFixed(3));
   const C = (P.candidates || []).filter(k => k.CER != null);
-  barChart($("chCand"), C.map(k => ({ label: (k.name.startsWith("Previous") ? "Previous" : k.name.startsWith("Current") ? "Current" : k.name.startsWith("DSBI") ? "DSBI-focus" : "Balanced"), values: [k.CER, k.WER] })), ["Character error", "Word error"]);
+  barChart($("chCand"), C.map(k => ({ label: k.short || k.name, values: [k.CER, k.WER] })), ["Character error", "Word error"]);
   countChart($("chData"), P);
 }).catch(() => { $("dashsub").textContent = "Could not load performance data."; $("perfsub").textContent = ""; $("dashTiles").innerHTML = $("perfTiles").innerHTML = ""; });
 

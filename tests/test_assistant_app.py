@@ -54,7 +54,7 @@ def test_network_error_fallback(monkeypatch):
 def test_streamlit_app_loads_without_error(monkeypatch):
     from streamlit.testing.v1 import AppTest
     _no_key(monkeypatch)
-    at = AppTest.from_file("../app.py", default_timeout=60).run()
+    at = AppTest.from_file("../streamlit_app.py", default_timeout=60).run()
     assert not at.exception
     assert any("BRAILLE VISION AI" in t.value for t in at.title)
     at.tabs[1].button[0].click().run()          # assistant tab works offline with a local answer

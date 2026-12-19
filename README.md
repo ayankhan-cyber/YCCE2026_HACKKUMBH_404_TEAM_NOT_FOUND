@@ -73,9 +73,9 @@ The UI has a **Braille language** selector: English Grade 1, Indian languages (B
 ## Streamlit app and Gemini assistant (optional)
 
 ```powershell
-.venv\Scripts\python -m streamlit run app.py --server.address 127.0.0.1
+.venv\Scripts\python -m streamlit run streamlit_app.py --server.address 127.0.0.1
 ```
-`app.py` runs the same trained pipeline (upload, processing stages, detected cells, editable text, audio) plus an Assistant tab.
+`streamlit_app.py` runs the same trained pipeline (upload, processing stages, detected cells, editable text, audio) plus an Assistant tab.
 The assistant explains results and answers Braille questions. It never reads the photo and never replaces recognition; it receives
 only the decoded text and a numeric summary. To enable Gemini copy `.env.example` to `.env` (git-ignored) and set `GEMINI_API_KEY`.
 Without a key, or when Gemini is rate-limited or offline, a local rule-based explanation is shown instead.
