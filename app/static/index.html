@@ -84,6 +84,10 @@
   table.data { width:100%; border-collapse:collapse; font-size:15px; } table.data th, table.data td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
   table.data tr.cur td { background:var(--greenbg); font-weight:600; }
   .chart { width:100%; height:220px; border:1px solid var(--line); border-radius:12px; background:#fbfcfe; }
+  h3.ch { margin:0 0 8px; font-size:15px; } .cbox svg { width:100%; height:auto; display:block; }
+  .cbox { border:1px solid var(--line); border-radius:12px; background:#fbfcfe; padding:10px; }
+  #ctip { position:fixed; pointer-events:none; background:#101828; color:#fff; padding:6px 10px; border-radius:8px; font-size:13px; display:none; z-index:50; white-space:nowrap; }
+  .skel { background:linear-gradient(90deg,#eef1f6 25%,#f7f9fc 50%,#eef1f6 75%); background-size:200% 100%; animation:sk 1.2s infinite; border-radius:12px; min-height:90px; } @keyframes sk { to { background-position:-200% 0; } }
   .empty { color:var(--mute); padding:18px; border:1px dashed var(--line); border-radius:12px; text-align:center; }
   .drop { border:2px dashed #c3cde0; border-radius:14px; padding:22px; text-align:center; color:var(--mute); margin-top:14px; transition:.2s; }
   .drop.over { border-color:var(--blue); background:#eef4ff; color:var(--ink); }
@@ -114,17 +118,17 @@
 <div class="main">
 <header>
   <div><h1>Teacher Verification</h1><p>Read embossed Braille from a photo, then check and correct the text</p></div>
-  <div id="badge">Dev metrics: loading…</div>
+  <div id="badge">Loading metrics…</div>
 </header>
 <main>
 
 <section class="card" id="dash">
   <h2>Dashboard</h2>
-  <p class="sub" id="dashsub">Loading model status…</p>
+  <p class="sub" id="dashsub">Loading…</p>
   <div class="tiles" id="dashTiles"></div>
   <div class="two" style="margin-top:20px">
-    <div><h3 style="margin:0 0 8px">Model status</h3><table class="data" id="dashModel"></table></div>
-    <div><h3 style="margin:0 0 8px">Recent recognitions (this browser)</h3><div id="recent" class="empty">No pages read yet — upload a photo in the Scanner.</div></div>
+    <div><h3 class="ch">Accuracy by page type</h3><div id="chSrc" class="cbox"></div></div>
+    <div><h3 class="ch">Recent recognitions</h3><div id="recent" class="empty">No pages read yet. Upload a photo in the Scanner.</div></div>
   </div>
 </section>
 
@@ -158,6 +162,20 @@
   <h2>Pipeline progress</h2>
   <p class="sub">Each stage runs locally on this machine.</p>
   <div class="strip" id="strip"></div>
+</section>
+
+<section class="card" id="perf">
+  <h2>Model performance</h2>
+  <p class="sub" id="perfsub">Loading…</p>
+  <div class="tiles" id="perfTiles"></div>
+  <div class="two" style="margin-top:22px">
+    <div><h3 class="ch">Detection quality while training (F1)</h3><div id="chF1" class="cbox"></div></div>
+    <div><h3 class="ch">Training loss</h3><div id="chLoss" class="cbox"></div></div>
+  </div>
+  <div class="two" style="margin-top:22px">
+    <div><h3 class="ch">Error rate by model version (lower is better)</h3><div id="chCand" class="cbox"></div></div>
+    <div><h3 class="ch">Pages per data split</h3><div id="chData" class="cbox"></div></div>
+  </div>
 </section>
 
 <div id="resultSec" hidden>
@@ -198,20 +216,7 @@
     <table id="lowtbl"><thead><tr><th>#</th><th>Line</th><th>Char</th><th>Braille</th><th>Confidence</th></tr></thead><tbody></tbody></table>
   </section>
 
-  <section class="card" id="perf">
-  <h2>Model performance</h2>
-  <p class="sub" id="perfsub">Measured on the development split (55 pages). The blind split is not shown and was not used for any selection.</p>
-  <div class="tiles" id="perfTiles"></div>
-  <h3 style="margin:22px 0 8px">Training history (dev F1 and loss per epoch)</h3>
-  <svg class="chart" id="chart" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
-  <div class="legend" style="margin-top:8px"><span><i class="sw" style="background:#3b82f6"></i>Dev F1</span><span><i class="sw" style="background:#d97706"></i>Dev loss</span></div>
-  <div class="two" style="margin-top:18px">
-    <div><h3 style="margin:0 0 8px">Detector candidates (dev)</h3><table class="data" id="candTbl"></table></div>
-    <div><h3 style="margin:0 0 8px">Dataset statistics (pages)</h3><table class="data" id="dsTbl"></table></div>
-  </div>
-</section>
-
-<section class="card" id="debugsec">
+  <section class="card" id="debugsec">
     <h2>Debug views</h2>
     <details><summary>Show deskewed, flattened, micro-shadow map and grid</summary>
       <div class="dbg" id="dbg"></div>
@@ -221,7 +226,7 @@
 
 </main>
 </div>
-<div id="tip"></div>
+<div id="tip"></div><div id="ctip"></div>
 
 <script>
 const STAGES = ["Preprocess", "Shadow", "CNN", "Grid", "Decode"];
@@ -239,8 +244,8 @@ strip("idle");
 
 fetch("/metrics").then(r => r.json()).then(m => {
   $("badge").textContent = m.available
-    ? `Dev cell F1 ${(m.cell_exact_F1 * 100).toFixed(1)}% · dot F1 ${(m.dot_F1 * 100).toFixed(1)}% · CER ${(m.CER * 100).toFixed(1)}%`
-    : "Dev metrics: not yet computed";
+    ? `Cell F1 ${(m.cell_exact_F1 * 100).toFixed(1)}% · dot F1 ${(m.dot_F1 * 100).toFixed(1)}% · CER ${(m.CER * 100).toFixed(1)}%`
+    : "Metrics not yet computed";
 });
 
 $("pick").onclick = () => $("file").click();
@@ -340,37 +345,88 @@ $("speak").onclick = async () => {
   $("speak").disabled = false;
 };
 
-// ------------------------------------------------------------------ dashboard / performance (real data only)
+// ------------------------------------------------------------------ dashboard / performance (real measured data only)
 const pct = v => (v == null ? "n/a" : (v * 100).toFixed(1) + "%");
+const ctip = $("ctip");
+document.addEventListener("mouseover", e => { const t = e.target.closest("[data-tip]"); if (t) { ctip.textContent = t.dataset.tip; ctip.style.display = "block"; } else ctip.style.display = "none"; });
+document.addEventListener("mousemove", e => { ctip.style.left = (e.clientX + 14) + "px"; ctip.style.top = (e.clientY + 14) + "px"; });
+const CCOL = ["#3b82f6", "#16a34a", "#d97706", "#7c3aed"];
+const svgW = 400, svgH = 262, L = 44, R = 12, T = 14, B = 46;
+
+function axes(maxv, fmt, ticks = 4) {
+  let g = "";
+  for (let i = 0; i <= ticks; i++) {
+    const v = maxv * i / ticks, y = T + (svgH - T - B) * (1 - i / ticks);
+    g += `<line x1="${L}" x2="${svgW - R}" y1="${y}" y2="${y}" stroke="#e5e9f0"/><text x="${L - 6}" y="${y + 4}" font-size="11" fill="#6b7280" text-anchor="end">${fmt(v)}</text>`;
+  }
+  return g;
+}
+function lineChart(el, xs, ys, color, name, fmt, maxv) {
+  if (xs.length < 2) { el.innerHTML = '<div class="empty">Not enough training history yet.</div>'; return; }
+  maxv = maxv || Math.max(...ys) * 1.1;
+  const px = i => L + (svgW - L - R) * i / (xs.length - 1), py = v => T + (svgH - T - B) * (1 - v / maxv);
+  const pts = ys.map((v, i) => px(i) + "," + py(v)).join(" ");
+  let g = axes(maxv, fmt);
+  const step = Math.max(1, Math.ceil(xs.length / 8));
+  xs.forEach((x, i) => { if (i % step === 0 || i === xs.length - 1) g += `<text x="${px(i)}" y="${svgH - 26}" font-size="11" fill="#6b7280" text-anchor="middle">${x}</text>`; });
+  g += `<text x="${(L + svgW - R) / 2}" y="${svgH - 8}" font-size="11" fill="#6b7280" text-anchor="middle">Epoch</text>`;
+  g += `<polygon points="${px(0)},${py(0)} ${pts} ${px(xs.length - 1)},${py(0)}" fill="${color}" opacity=".10"/><polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" points="${pts}"/>`;
+  g += ys.map((v, i) => `<circle cx="${px(i)}" cy="${py(v)}" r="6" fill="transparent" data-tip="Epoch ${xs[i]} · ${name} ${fmt(v)}"/><circle cx="${px(i)}" cy="${py(v)}" r="2.2" fill="${color}" pointer-events="none"/>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="${name} per epoch">${g}</svg>`;
+}
+// groups: [{label, values:[v..]}], series: [names], values are 0..1 ratios
+function barChart(el, groups, series, fmt = pct, maxv = 1) {
+  const gw = (svgW - L - R) / groups.length, bw = Math.min(46, gw / (series.length + 1));
+  const py = v => T + (svgH - T - B) * (1 - v / maxv);
+  let g = axes(maxv, v => Math.round(v * 100) + "%");
+  groups.forEach((gr, gi) => {
+    const x0 = L + gi * gw + (gw - bw * series.length) / 2;
+    gr.values.forEach((v, si) => {
+      if (v == null) return;
+      g += `<rect x="${x0 + si * bw}" y="${py(v)}" width="${bw - 4}" height="${py(0) - py(v)}" rx="4" fill="${CCOL[si]}" data-tip="${gr.label} · ${series[si]} ${fmt(v)}"/>`;
+      g += `<text x="${x0 + si * bw + (bw - 4) / 2}" y="${py(v) - 4}" font-size="10.5" fill="#374151" text-anchor="middle" pointer-events="none">${(v * 100).toFixed(1)}</text>`;
+    });
+    g += `<text x="${L + gi * gw + gw / 2}" y="${svgH - 22}" font-size="11.5" fill="#374151" text-anchor="middle">${gr.label}</text>`;
+  });
+  const lg = series.map((n, i) => `<span><i class="sw" style="background:${CCOL[i]}"></i>${n}</span>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" role="img">${g}</svg><div class="legend" style="margin:6px 0 0">${lg}</div>`;
+}
+function countChart(el, P) {
+  const rows = Object.entries(P.dataset), mx = Math.max(...rows.map(([, v]) => v.pages));
+  const gw = (svgW - L - R) / rows.length, bw = Math.min(60, gw * .6), py = v => T + (svgH - T - B) * (1 - v / mx);
+  let g = axes(mx, v => Math.round(v));
+  rows.forEach(([k, v], i) => {
+    const x = L + i * gw + (gw - bw) / 2; let y = py(0);
+    [["angelina", CCOL[0]], ["dsbi", CCOL[1]]].forEach(([key, c]) => {
+      const h = py(0) - py(v[key]); y -= h;
+      g += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="${c}" data-tip="${k} · ${key === "dsbi" ? "DSBI scans" : "Phone photos"}: ${v[key]} pages"/>`;
+    });
+    g += `<text x="${x + bw / 2}" y="${y - 5}" font-size="11" fill="#374151" text-anchor="middle">${v.pages}</text><text x="${x + bw / 2}" y="${svgH - 22}" font-size="11.5" fill="#374151" text-anchor="middle">${k[0].toUpperCase() + k.slice(1)}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}">${g}</svg><div class="legend" style="margin:6px 0 0"><span><i class="sw" style="background:${CCOL[0]}"></i>Phone photos</span><span><i class="sw" style="background:${CCOL[1]}"></i>DSBI scans</span></div>`;
+}
+
+["dashTiles", "perfTiles"].forEach(i => $(i).innerHTML = '<div class="skel"></div>'.repeat(4));
 fetch("/api/performance").then(r => r.json()).then(P => {
   const d = P.dev;
-  $("dashsub").textContent = d ? `Final checkpoint "${P.run}" — numbers below are measured on the dev split.` : "No evaluation file found.";
   const tile = (l, v, s) => `<div class="tile"><span>${l}</span><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
-  if (d) {
-    $("dashTiles").innerHTML = tile("Dot F1", pct(d.dot_F1)) + tile("Cell exact F1", pct(d.cell_exact_F1)) +
-      tile("Character accuracy", pct(d.char_accuracy), "1 − CER") + tile("CER", pct(d.CER)) + tile("WER", pct(d.WER)) +
-      tile("Exact-page", pct(d.exact_page_accuracy), "pages decoded perfectly");
-    $("perfTiles").innerHTML = tile("Dot precision", pct(d.dot_P)) + tile("Dot recall", pct(d.dot_R)) + tile("Dot F1", pct(d.dot_F1)) +
-      tile("Missed dots", pct(1 - d.dot_R), "1 − recall") + tile("Cell exact F1", pct(d.cell_exact_F1)) + tile("CER", pct(d.CER)) +
-      tile("WER", pct(d.WER)) + tile("Verso false-positive", pct(d.verso_FPR));
-  }
-  const c = P.checkpoint;
-  $("dashModel").innerHTML = `<tr><td>Checkpoint</td><td>${c.path}</td></tr><tr><td>Size</td><td>${c.size_mb ?? "?"} MB</td></tr>` +
-    `<tr><td>Detection threshold</td><td>${c.threshold ?? "?"}</td></tr><tr><td>Decoder</td><td>${P.decoder}</td></tr>` +
-    `<tr><td>Epochs trained</td><td>${P.history.length}</td></tr>`;
-  // chart
-  const H = P.history;
-  if (H.length > 1) {
-    const x = i => 20 + i * 560 / (H.length - 1), f1 = H.map(h => h.dev_f1), ls = H.map(h => h.dev_loss), lmax = Math.max(...ls);
-    const line = (a, mx, col) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${a.map((v, i) => x(i) + "," + (200 - 180 * v / mx)).join(" ")}"/>`;
-    $("chart").innerHTML = line(f1, 1, "#3b82f6") + line(ls, lmax, "#d97706") +
-      `<text x="22" y="14" font-size="11" fill="#6b7280">F1 (0–1) · loss (scaled to max ${lmax.toFixed(2)}) · ${H.length} epochs</text>`;
-  } else $("chart").outerHTML = '<div class="empty">No training history file found.</div>';
-  $("candTbl").innerHTML = "<tr><th>Model</th><th>CER</th><th>WER</th><th>Cell F1</th><th>Verso FPR</th></tr>" +
-    P.candidates.map(k => `<tr class="${k.name.startsWith("Current") ? "cur" : ""}"><td>${k.name}</td><td>${pct(k.CER)}</td><td>${pct(k.WER)}</td><td>${pct(k.cell_exact_F1)}</td><td>${pct(k.verso_FPR)}</td></tr>`).join("");
-  $("dsTbl").innerHTML = "<tr><th>Split</th><th>Pages</th><th>Angelina</th><th>DSBI</th></tr>" +
-    Object.entries(P.dataset).map(([k, v]) => `<tr><td>${k}</td><td>${v.pages}</td><td>${v.angelina}</td><td>${v.dsbi}</td></tr>`).join("");
-}).catch(() => { $("dashsub").textContent = "Could not load performance data."; });
+  if (!d) { $("dashsub").textContent = "No evaluation results available yet."; $("perfsub").textContent = $("dashsub").textContent; return; }
+  $("dashsub").textContent = "Measured accuracy of the current model on held-out validation pages.";
+  $("perfsub").textContent = "All figures are measured on validation pages the model was not trained on.";
+  $("dashTiles").innerHTML = tile("Dot detection", pct(d.dot_F1), "F1") + tile("Cell accuracy", pct(d.cell_exact_F1), "exact F1") +
+    tile("Character accuracy", pct(d.char_accuracy), "1 − CER") + tile("Word error", pct(d.WER), "WER, lower is better");
+  $("perfTiles").innerHTML = tile("Dot precision", pct(d.dot_P)) + tile("Dot recall", pct(d.dot_R)) + tile("Dot F1", pct(d.dot_F1)) +
+    tile("Cell exact F1", pct(d.cell_exact_F1)) + tile("Character error", pct(d.CER), "CER") + tile("Word error", pct(d.WER), "WER") +
+    tile("Whole pages perfect", pct(d.exact_page_accuracy)) + tile("Back-side false alarms", pct(d.verso_FPR));
+  const S = d.by_source || {}, names = { dsbi: "DSBI scans", angelina: "Phone photos" };
+  barChart($("chSrc"), Object.keys(S).map(k => ({ label: names[k] || k, values: [S[k].dot_F1, S[k].cell_exact_F1, S[k].char_accuracy] })), ["Dot F1", "Cell F1", "Character accuracy"]);
+  const H = P.history || [];
+  lineChart($("chF1"), H.map(h => h.epoch), H.map(h => h.dev_f1), CCOL[0], "F1", v => (v * 100).toFixed(1) + "%", 1);
+  lineChart($("chLoss"), H.map(h => h.epoch), H.map(h => h.dev_loss), CCOL[2], "Loss", v => v.toFixed(3));
+  const C = (P.candidates || []).filter(k => k.CER != null);
+  barChart($("chCand"), C.map(k => ({ label: (k.name.startsWith("Previous") ? "Previous" : k.name.startsWith("Current") ? "Current" : k.name.startsWith("DSBI") ? "DSBI-focus" : "Balanced"), values: [k.CER, k.WER] })), ["Character error", "Word error"]);
+  countChart($("chData"), P);
+}).catch(() => { $("dashsub").textContent = "Could not load performance data."; $("perfsub").textContent = ""; $("dashTiles").innerHTML = $("perfTiles").innerHTML = ""; });
 
 // recent activity (stored only in this browser)
 function recentLoad() { try { return JSON.parse(localStorage.getItem("recent") || "[]"); } catch { return []; } }
