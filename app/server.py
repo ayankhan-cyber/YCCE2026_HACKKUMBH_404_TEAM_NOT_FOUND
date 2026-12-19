@@ -17,7 +17,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from src import audio, decode
-from src.assistant.gemini_assistant import Assistant
 from src.pipeline import CONF_HIGH, CONF_MED, Pipeline, render_overlay
 from src.utils import ROOT
 
@@ -169,15 +168,3 @@ def tts(body: Say) -> Response:
             return Response(f.read_bytes(), media_type="audio/wav")
     except Exception as e:
         raise HTTPException(500, f"TTS engine unavailable: {e}")
-
-
-class Ask(BaseModel):
-    question: str
-    result: dict | None = None
-    language: str = "English"
-
-
-@app.post("/assistant")
-def assistant(body: Ask) -> dict:
-    """Optional explanations (Gemini if a key is configured, otherwise a local rule-based answer)."""
-    return Assistant().ask(body.question, body.result, body.language)

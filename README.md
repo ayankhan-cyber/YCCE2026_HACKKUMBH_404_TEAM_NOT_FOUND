@@ -70,16 +70,6 @@ Lighting robustness (dev, real photos rotated 0/90/180/270 deg): dot F1 98.2 / 9
 ## Braille language (decoder)
 The UI has a **Braille language** selector: English Grade 1, Indian languages (Bharati Braille, romanised or Devanagari), or raw braille cells. Switching it re-decodes the detected cells instantly. Bharati uses the standard cell set for Hindi/Marathi/Sanskrit consonants, vowels, matras and virama; Tamil/Malayalam/etc. share the cells but need their own letter tables (not included). Unknown cells are shown as the braille glyph, never hidden.
 
-## Streamlit app and Gemini assistant (optional)
-
-```powershell
-.venv\Scripts\python -m streamlit run app.py --server.address 127.0.0.1
-```
-`app.py` runs the same trained pipeline (upload, processing stages, detected cells, editable text, audio) plus an Assistant tab.
-The assistant explains results and answers Braille questions. It never reads the photo and never replaces recognition; it receives
-only the decoded text and a numeric summary. To enable Gemini copy `.env.example` to `.env` (git-ignored) and set `GEMINI_API_KEY`.
-Without a key, or when Gemini is rate-limited or offline, a local rule-based explanation is shown instead.
-
 ## Quick start (offline after the first install)
 ```
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt     # Linux/macOS: .venv/bin/pip
